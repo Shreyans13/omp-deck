@@ -32,5 +32,5 @@ RUN mkdir -p /data/omp-deck /data/omp-agent \
 
 USER 1000:1000
 
-# 8787 = server (bun --hot), 5173 = vite dev server.
-EXPOSE 8787 5173
+# 8788 = server (bun --hot; OMP_DECK_PORT inherited from the base file), 5173 = vite dev server.
+EXPOSE 5173 8788

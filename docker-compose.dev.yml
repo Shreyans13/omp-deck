@@ -17,15 +17,19 @@ name: omp-deck-dev
 services:
   omp-deck:
     image: omp-deck-dev:latest
+    # Dev must not auto-start on boot (overrides the base file's unless-stopped).
+    restart: "no"
     build:
       context: .
       dockerfile: Dockerfile.dev
-    restart: unless-stopped
     ports: !override
       - "127.0.0.1:8889:8788"
       - "127.0.0.1:5273:5173"
     environment:
-      # Stale-dist fix: never serve the prod bundle; Vite owns the web half.
+      # Stale-dist guard: empty value is dropped by resolveWebDist's Boolean(c) filter
+      # (apps/server/src/config.ts). The guard is only effective because no dist/ exists
+      # in the bind-mounted tree today. If a vite build ever lands here, this does NOT
+      # disable serving of it — remove the dist/ before bring-up. Vite owns the web half.
       OMP_DECK_WEB_DIST: ""
       # Dev-only managed-state dir (sibling of prod data; same container path as prod).
       OMP_DECK_DATA_DIR: "/data/omp-deck"

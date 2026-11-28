@@ -68,3 +68,7 @@ Restart-OMP-Deck.cmd
 
 # Self-signed dev CA + server cert/key (untracked, never commit/bake into the image)
 apps/web/ssl/
+
+# Shared prod workspace + dev-harness scratch dir (local state)
+/workspace/
+.omp/

@@ -89,6 +89,52 @@ listener is the recipient — losing the process loses the listener).
 That's exactly why the worktree pattern matters: your "I'm using it right
 now" deck only restarts when **you** decide to merge and bounce it.
 
+## Container dev loop
+
+The production stack is the repo's Docker Compose setup. For development you can
+also run a containerized dev stack — bind-mounted sources + Vite HMR + `bun --hot`:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+What differs from the worktree pattern (above):
+
+- Separate project (`omp-deck-dev`), separate image (`omp-deck-dev:latest`), so it
+  cannot recreate or clobber the production container.
+- Dev ports `127.0.0.1:8889` (server) and `127.0.0.1:5273` (web); the base file's
+  `127.0.0.1:8788:8788` mapping is replaced, not appended.
+- Prod-adjacent managed state lives in `./.deck-dev/` (sibling of prod data, own
+  agent volume `./.deck-dev/agent:/data/omp-agent`); prod data stays at
+  `apps/server/data/`, and the shared prod workspace is bind-mounted read-write
+  as today (the dev loop targets the same tree).
+- `OMP_DECK_WEB_DIST` is set to an empty value — Vite owns the web half; the dev
+  server serves only the landing stub. Stale-dist serving is guarded only in the
+  absence of a `dist/` directory in the bind mount; if you ever run a prod build
+  inside the same checkout, the dev server may serve it. Remove `dist/` first.
+- The dev stack does **not** auto-start; it is launched manually above.
+- Self-signed HTTPS: `apps/web/ssl/` (gitignored, never baked) is present only if
+  you have Copied it from your host checkout; Vite serves HTTPS on 5273 —
+  `curl -fksS`.
+
+**Kill-switch:** the production stack — `docker-compose.yml`, container
+`omp-deck-omp-deck-1`, host port `127.0.0.1:8788` — is never touched by this path.
+
+**Fresh machine / team fallback:** this scheme reuses the host's `node_modules`
+(Linux-only, x64, uid 1000) under the name `.:/app`, so a fresh clone without
+`node_modules` will boot against an empty `/app`. The fallback is an anonymous
+volume plus an in-container install:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build -v omp-deck-dev-deps:/app/node_modules
+# or: build the image with --production-less, then `docker exec -it <dev> bun install --frozen-lockfile`
+```
+
+When you do that, do **not** copy `node_modules` from your host into the image —
+keep the bind-mount scheme for Linux dev boxes only. Engines require
+`bun >= 1.3.14`; on host-side installs, plain `bun install` works on bun 1.3.x
+but `--frozen-lockfile --dry-run` may fail against a host-built lockfile.
+
 ## Code quality
 
 - `bun run typecheck` must pass before opening a PR.
