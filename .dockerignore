@@ -1,0 +1,33 @@
+# Build context hygiene for the dev image (Dockerfile.dev). No baked sources, no
+# node_modules, no data, no secrets — sources and node_modules are bind-mounted
+# at runtime.
+.git
+**/.git
+**/node_modules
+**/dist
+**/.vite
+**/*.log
+**/.deck-dev
+**/.deck-data
+
+# Local dev certs (CA + server key) — never bake into the image
+**/ssl/
+
+# Secrets that must never ride the build context
+.env
+**/.env
+**/.env.*
+
+# Runtime + deck-managed data
+apps/server/data
+**/data
+
+# Local-only workspace state
+**/workspace
+workspace
+
+# Local dev junk
+.logs
+.reconcile
+.omp
+screenshots

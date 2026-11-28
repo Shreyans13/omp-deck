@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1.7
+#
+# omp-deck — development image (separate from the production Dockerfile).
+#
+# Sources are bind-mounted at runtime (.:/app), never baked into the image.
+# DevDependencies come from the host-mounted node_modules (reuse scheme), so
+# this image intentionally does NOT run `bun install` at build time — the
+# mount shadows /app/node_modules anyway. Only manifests are copied for
+# layer caching, and no sources are shipped.
+#
+# Build:
+#   docker build -f Dockerfile.dev -t omp-deck-dev:latest .
+#
+# Provenance: oven/bun:1.3.14 (glibc Debian-slim) — the repo engines floor is
+# bun >= 1.3.14 (see root package.json engines). No alpine: @oh-my-pi/pi-natives
+# ships glibc-linked .node binaries.
+
+FROM oven/bun:1.3.14 AS runtime
+
+WORKDIR /app
+
+# Workspace manifests only (cache-friendly). No sources, no node_modules, no dist.
+# NOTE: apps/desktop has no package.json (stale, not a workspace entry) — never ship it.
+COPY package.json bun.lock* tsconfig.base.json ./
+COPY packages/protocol/package.json packages/protocol/
+COPY apps/web/package.json apps/web/
+COPY apps/server/package.json apps/server/
+COPY apps/bridges/telegram/package.json apps/bridges/telegram/
+
+RUN mkdir -p /data/omp-deck /data/omp-agent \
+    && chown -R 1000:1000 /data/omp-deck /data/omp-agent
+
+USER 1000:1000
+
+# 8788 = server (bun --hot; OMP_DECK_PORT inherited from the base file), 5173 = vite dev server.
+EXPOSE 5173 8788

@@ -5,6 +5,10 @@ All notable changes to omp-deck. The format is loosely based on
 
 ## [Unreleased]
 
+### Added
+
+- **Dev-in-container stack** (`Dockerfile.dev` + `docker-compose.dev.yml`): bind-mounted sources with Vite HMR and `bun --hot`, isolated from the production stack — separate project (`omp-deck-dev`), separate image, ports 8889/5273, own data/agent dirs, prod untouched.
+
 ## [0.6.1] — 2026-05-29 — In-app update notification
 
 Small follow-up to v0.6.0. Adds a passive update-check pill in the StatusBar so future releases (this one and onward) become discoverable from inside the deck instead of requiring users to run `npm outdated -g`.

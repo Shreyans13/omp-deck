@@ -1,0 +1,54 @@
+# omp-deck — development stack (bind-mounted sources, Vite HMR, bun --hot).
+#
+# Use ONLY with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Isolates from production: separate project (omp-deck-dev), separate image
+# (omp-deck-dev), dev ports (8889/5273), separate data/agent/workspace dirs.
+# The production stack (omp-deck / 8788 / omp-deck-agent) is untouched.
+#
+# Ports: the base file's 127.0.0.1:8788:8788 is REPLACED (!override) — the dev
+# server binds 127.0.0.1:8889:8788, Vite binds 127.0.0.1:5273:5173.
+# HTTPS: the ssl files (gitignored, never baked) live inside the bind-mounted
+# apps/web/, so Vite serves HTTPS on 5273 — curl -fksS.
+
+name: omp-deck-dev
+
+services:
+  omp-deck:
+    image: omp-deck-dev:latest
+    # Dev must not auto-start on boot (overrides the base file's unless-stopped).
+    restart: "no"
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    ports: !override
+      - "127.0.0.1:8889:8788"
+      - "127.0.0.1:5273:5173"
+    environment:
+      # Stale-dist guard: empty value is dropped by resolveWebDist's Boolean(c) filter
+      # (apps/server/src/config.ts). The guard is only effective because no dist/ exists
+      # in the bind-mounted tree today. If a vite build ever lands here, this does NOT
+      # disable serving of it — remove the dist/ before bring-up. Vite owns the web half.
+      OMP_DECK_WEB_DIST: ""
+      # Dev-only managed-state dir (sibling of prod data; same container path as prod).
+      OMP_DECK_DATA_DIR: "/data/omp-deck"
+      OMP_DECK_DB_PATH: "/data/omp-deck/deck.dev.db"
+      OMP_DECK_WEB_PORT: "5173"
+      NODE_ENV: "development"
+      # Dev must not pick up the host's provider keys.
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+      GEMINI_API_KEY: ""
+    volumes:
+      # Repo root bind-mount (Linux-only reuse scheme — host node_modules present).
+      - .:/app
+      # Dev-only data + agent dirs (sibling of prod data, never the prod volume).
+      - ./.deck-dev:/data/omp-deck
+      - ./.deck-dev/agent:/data/omp-agent
+      # Shared workspace (same tradeoff as prod — the dev loop targets the same tree).
+      - ./workspace:/workspace
+    command: ["bun", "run", "dev"]
+    healthcheck: !reset
+    stop_signal: SIGTERM
+    stop_grace_period: 10s
