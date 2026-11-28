@@ -62,3 +62,9 @@ apps/desktop/src-tauri/tauri-assets
 # Local convenience scripts. Start-OMP-Deck.cmd ships with the template;
 # personal helpers like Restart-OMP-Deck.cmd stay out of the public repo.
 Restart-OMP-Deck.cmd
+
+# Dev-in-container (docker-compose.dev.yml) state — sibling of prod data, never committed
+.deck-dev/
+
+# Self-signed dev CA + server cert/key (untracked, never commit/bake into the image)
+apps/web/ssl/

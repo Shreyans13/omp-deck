@@ -1,0 +1,28 @@
+# Build context hygiene for the dev image (Dockerfile.dev). No sources, no
+# data, no secrets, no node_modules — the worktree is bind-mounted at runtime.
+.git
+**/.git
+**/node_modules
+**/dist
+**/.vite
+**/*.log
+**/.deck-dev
+**/.deck-data
+
+# Local dev certs (CA + server key) — never bake into the image
+**/ssl/*.pem
+**/ssl/*.srl
+
+# Runtime + deck-managed data
+apps/server/data
+**/data
+
+# Local-only workspace state
+**/workspace
+workspace
+
+# Local dev junk
+.logs
+.reconcile
+.omp
+screenshots
