@@ -25,6 +25,8 @@ services:
       OMP_DECK_DEFAULT_CWD: "/workspace"
       # Persisted omp session JSONLs + auth db live here.
       OMP_AGENT_DIR: "/data/omp-agent"
+      OMP_DECK_DATA_DIR: "/data/omp-deck"
+      OMP_DECK_DB_PATH: "/data/omp-deck/deck.db"
       NODE_ENV: "production"
       LOG_LEVEL: "info"
       # Pass through provider keys (or pre-populate ~/.omp/agent/agent.db via the
@@ -35,6 +37,8 @@ services:
     volumes:
       # Persist omp session state across container restarts.
       - omp-deck-agent:/data/omp-agent
+      # Host-mounted data dir (deck.db + uploads/drafts). Survives recreate.
+      - ${OMP_DECK_DATA:-./apps/server/data}:/data/omp-deck
       # Mount the workspace the agent should operate in. Edit this for your box.
       - ${OMP_DECK_WORKSPACE:-./workspace}:/workspace
     # Send SIGTERM to the Bun process directly; it cleans up bridge + bun.serve.

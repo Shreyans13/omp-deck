@@ -233,6 +233,12 @@
 			focus:border-ink/40 focus:outline-none rounded-md;
 	}
 
+	/* Conversation row retention — browser skips rendering offscreen rows. */
+	.msg-row {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 160px;
+	}
+
 	/* Pure utility row used everywhere instead of a card. */
 	.row {
 		@apply border-b border-line py-2;

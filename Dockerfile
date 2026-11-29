@@ -70,6 +70,16 @@ ENV OMP_DECK_WEB_DIST=/app/apps/web/dist \
     OMP_DECK_PORT=8788 \
     NODE_ENV=production
 
+# Upgrade note (existing boxes): the image now runs as uid 1000 (non-root).
+# A pre-existing volume created under the previous rootless image (or a
+# host-mounted data dir) may be owned by root and will fail with EACCES.
+# Re-initialize it once before the first start of this image, e.g.:
+#   docker run --rm -v omp-deck-agent:/d alpine chown -R 1000:1000 /d
+# (repeat for the host-mounted OMP_DECK_DATA dir; match the uid your host
+# user runs with or map it with a bind-mount owner override).
+RUN mkdir -p /data/omp-deck /data/omp-agent && chown -R 1000:1000 /data/omp-deck /data/omp-agent
+USER 1000:1000
+
 WORKDIR /app/apps/server
 EXPOSE 8788
 CMD ["bun", "src/index.ts"]

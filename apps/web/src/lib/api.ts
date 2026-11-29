@@ -9,6 +9,19 @@ import type {
 	ModelRef,
 } from "@omp-deck/protocol";
 
+export interface DraftImage {
+	name: string;
+	mimeType: string;
+	/** Base64-encoded image bytes. */
+	data: string;
+}
+
+export interface DraftSnapshot {
+	revision: number;
+	text: string;
+	images: DraftImage[];
+}
+
 const BASE = "/api";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -75,6 +88,22 @@ export const api = {
 	},
 	disposeSession(id: string): Promise<{ ok: true }> {
 		return request(`/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+	},
+	/** Per-session draft persistence (server-side, opt-in). */
+	getDraft(id: string): Promise<DraftSnapshot> {
+		return request<DraftSnapshot>(`/sessions/${encodeURIComponent(id)}/draft`);
+	},
+	putDraft(
+		id: string,
+		body: { text: string; images?: DraftImage[]; expectedRevision?: number },
+	): Promise<{ revision: number }> {
+		return request<{ revision: number }>(`/sessions/${encodeURIComponent(id)}/draft`, {
+			method: "PUT",
+			body: JSON.stringify(body),
+		});
+	},
+	deleteDraft(id: string): Promise<{ ok: true }> {
+		return request(`/sessions/${encodeURIComponent(id)}/draft`, { method: "DELETE" });
 	},
 	listSlashCommands(cwd?: string): Promise<ListSlashCommandsResponse> {
 		const q = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";

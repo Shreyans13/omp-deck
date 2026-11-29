@@ -223,3 +223,127 @@ describe("reducer queuedPrompts snapshot hydration", () => {
 		expect(s.queuedPrompts[1]?.behavior).toBe("steer");
 	});
 });
+
+describe("optimistic bubble — steer lifecycle", () => {
+	function sticky(): SessionUi {
+		const s = fresh();
+		return applyEvent(s, {
+			type: "optimistic_bubble_set",
+			kind: "steer",
+			id: "ob-1",
+			text: "steer this",
+			sentAt: 1700000000001,
+		} as never);
+	}
+
+	test("optimistic_bubble_set stores a steer bubble with its payload", () => {
+		const s = sticky();
+		expect(s.optimisticBubble).toMatchObject({
+			kind: "steer",
+			id: "ob-1",
+			text: "steer this",
+			sentAt: 1700000000001,
+		});
+	});
+
+	test("prompt_queued echo (behavior steer) clears the matching steer bubble and appends a queued entry", () => {
+		let s = sticky();
+		s = applyEvent(
+			s,
+			{ type: "prompt_queued", queuedId: "q-steer", text: "steer this", behavior: "steer" } as never,
+		);
+		expect(s.optimisticBubble).toBeNull();
+		expect(s.queuedPrompts).toHaveLength(1);
+		expect(s.queuedPrompts[0]).toMatchObject({ id: "q-steer", behavior: "steer" });
+	});
+
+	test("real user message_start clears the matching steer bubble", () => {
+		let s = sticky();
+		s = applyEvent(s, userMessageStart("steer this"));
+		expect(s.optimisticBubble).toBeNull();
+		expect(s.messages.at(-1)).toMatchObject({ role: "user", text: "steer this" });
+	});
+
+	test("turn_end clears the steer bubble", () => {
+		let s = sticky();
+		s = applyEvent(s, { type: "turn_end" } as never);
+		expect(s.optimisticBubble).toBeNull();
+		expect(s.status).toBe("idle");
+	});
+
+	test("agent_end clears the steer bubble", () => {
+		let s = sticky();
+		s = applyEvent(s, { type: "agent_end" } as never);
+		expect(s.optimisticBubble).toBeNull();
+	});
+
+	test("queue_cleared clears the steer bubble", () => {
+		let s = sticky();
+		s = applyEvent(s, { type: "queue_cleared", cleared: { steering: 1, followUp: 0 } } as never);
+		expect(s.optimisticBubble).toBeNull();
+	});
+
+	test("non-matching prompt_queued echo does NOT clear the steer bubble", () => {
+		let s = sticky();
+		s = applyEvent(
+			s,
+			{ type: "prompt_queued", queuedId: "q-other", text: "something else entirely", behavior: "steer" } as never,
+		);
+		expect(s.optimisticBubble).not.toBeNull();
+		expect(s.queuedPrompts.map((q) => q.id)).toEqual(["q-other"]);
+	});
+});
+
+describe("optimistic bubble — user lifecycle", () => {
+	test("optimistic_bubble_set stores a user bubble with images", () => {
+		const s = applyEvent(fresh(), {
+			type: "optimistic_bubble_set",
+			kind: "user",
+			id: "ob-user",
+			text: "hello",
+			images: [{ data: "Zm9v", mimeType: "image/png" }],
+			sentAt: 1700000000002,
+		} as never);
+		expect(s.optimisticBubble).toMatchObject({
+			kind: "user",
+			id: "ob-user",
+			text: "hello",
+		});
+		expect(s.optimisticBubble?.images).toHaveLength(1);
+	});
+
+	test("empty/whitespace text clears the bubble", () => {
+		let s = applyEvent(fresh(), {
+			type: "optimistic_bubble_set",
+			kind: "user",
+			id: "ob-1",
+			text: "keep me",
+		} as never);
+		expect(s.optimisticBubble).not.toBeNull();
+		s = applyEvent(s, { type: "optimistic_bubble_set", text: "   " } as never);
+		expect(s.optimisticBubble).toBeNull();
+	});
+
+	test("prompt_queued followUp echo clears the user bubble", () => {
+		let s = applyEvent(fresh(), {
+			type: "optimistic_bubble_set",
+			kind: "user",
+			id: "ob-1",
+			text: "hello",
+		} as never);
+		s = applyEvent(s, queueEvent("hello", "q-1"));
+		expect(s.optimisticBubble).toBeNull();
+		expect(s.queuedPrompts.map((q) => q.id)).toEqual(["q-1"]);
+	});
+
+	test("synthetic user message_start does NOT clear the user bubble", () => {
+		let s = applyEvent(fresh(), {
+			type: "optimistic_bubble_set",
+			kind: "user",
+			id: "ob-1",
+			text: "/help",
+		} as never);
+		s = applyEvent(s, userMessageStart("/help", true));
+		expect(s.optimisticBubble).not.toBeNull();
+	});
+});

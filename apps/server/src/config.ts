@@ -16,6 +16,8 @@ export interface Config {
 	dbPath: string;
 	/** Absolute path to the uploads root (images pasted into task bodies). */
 	uploadsRoot: string;
+	/** Absolute path to the per-session draft store root. */
+	draftsRoot: string;
 	/**
 	 * Prompt to fire automatically on every NEW session once a WS subscriber
 	 * attaches. Empty string or null disables. Default: "/start" (expands to the
@@ -74,6 +76,12 @@ export function loadConfig(): Config {
 	const agentDir = process.env.OMP_AGENT_DIR?.trim() || undefined;
 	const webDist = resolveWebDist();
 
+	const dbPath = path.resolve(
+		process.env.OMP_DECK_DB_PATH?.trim() ||
+			process.env.OMP_DECK_DB?.trim() ||
+			path.join(process.cwd(), "data", "deck.db"),
+	);
+	const dataDir = path.dirname(dbPath);
 	return {
 		host: process.env.OMP_DECK_HOST?.trim() || "127.0.0.1",
 		port: parseInt10(process.env.OMP_DECK_PORT, 8788),
@@ -84,23 +92,12 @@ export function loadConfig(): Config {
 		devMode: process.env.NODE_ENV !== "production",
 		// 5 minutes default. Set to 0 to disable reaping (kernels live until SIGINT).
 		idleTimeoutMs: parseInt10(process.env.OMP_DECK_IDLE_TIMEOUT_MS, 5 * 60_000),
-		dbPath: path.resolve(
-			process.env.OMP_DECK_DB_PATH?.trim() ||
-				process.env.OMP_DECK_DB?.trim() ||
-				path.join(process.cwd(), "data", "deck.db"),
-		),
+		dbPath,
 		uploadsRoot: path.resolve(
-			process.env.OMP_DECK_UPLOADS_ROOT?.trim() ||
-				path.join(
-					path.dirname(
-						path.resolve(
-							process.env.OMP_DECK_DB_PATH?.trim() ||
-								process.env.OMP_DECK_DB?.trim() ||
-								path.join(process.cwd(), "data", "deck.db"),
-						),
-					),
-					"uploads",
-				),
+			process.env.OMP_DECK_UPLOADS_ROOT?.trim() || path.join(dataDir, "uploads"),
+		),
+		draftsRoot: path.resolve(
+			process.env.OMP_DECK_DRAFTS_ROOT?.trim() || path.join(dataDir, "drafts"),
 		),
 		// Set OMP_DECK_AUTO_START="" or "0" to disable, or to any other prompt
 		// string to override the default "/start" slash-command invocation.

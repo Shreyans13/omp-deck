@@ -1,5 +1,6 @@
 import type { ToolRendererProps } from "./ToolCallCard";
 import { ArgRow, extractResultText } from "./shared";
+import { LazyImage } from "@/components/messages/LazyImage";
 
 export function GenerateImageTool({ args, stream }: ToolRendererProps) {
 	const subject = String((args.subject as string | undefined) ?? "");
@@ -11,10 +12,11 @@ export function GenerateImageTool({ args, stream }: ToolRendererProps) {
 		<div className="space-y-1.5">
 			<ArgRow k="subject" v={subject} />
 			{imageData ? (
-				<img
+				<LazyImage
 					src={`data:${imageData.mimeType};base64,${imageData.data}`}
 					alt="generated"
-					className="max-h-96 rounded border border-line"
+					className="min-h-24 max-h-96 overflow-hidden rounded border border-line"
+					imgClassName="block max-h-96 w-auto"
 				/>
 			) : null}
 			{!imageData && text ? <div className="font-mono text-2xs text-ink-3">{text}</div> : null}

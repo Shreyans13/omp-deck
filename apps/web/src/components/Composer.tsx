@@ -10,15 +10,16 @@ import {
 } from "react";
 import type { FilePathMatch, SlashCommand } from "@omp-deck/protocol";
 
-import { api } from "@/lib/api";
+import { api, type DraftImage } from "@/lib/api";
 import { FilePathPicker } from "@/components/composer/FilePathPicker";
 import { SlashCommandPicker } from "@/components/composer/SlashCommandPicker";
-import { Paperclip, ArrowUp, Square, X } from "lucide-react";
+import { Paperclip, ArrowUp, Square, X, CornerDownRight } from "lucide-react";
 import type { ImageAttachment } from "@omp-deck/protocol";
 
 import { selectActiveSession, useStore } from "@/lib/store";
 import { useComposerHistory } from "@/lib/use-composer-history";
-import { cn } from "@/lib/utils";
+import { useDraftAutoSave, readPersistedDraft } from "@/lib/use-draft-autosave";
+import { cn, randomId } from "@/lib/utils";
 
 interface PendingImage extends ImageAttachment {
 	id: string;
@@ -43,16 +44,39 @@ export function Composer() {
 	const clearQueue = useStore((s) => s.clearQueue);
 	const setPlanMode = useStore((s) => s.setPlanMode);
 	const planModeEnabled = session?.planMode?.enabled ?? false;
+	const sessionCwd = session?.cwd;
 	const pendingDraft = useStore((s) => s.pendingDraft);
 	const setPendingDraft = useStore((s) => s.setPendingDraft);
 	const queuedCount = session?.queuedPrompts.length ?? 0;
-	const [draft, setDraft] = useState("");
+	const setOptimisticBubble = useStore((s) => s.setOptimisticBubble);
+	const {
+		draft,
+		setDraft,
+		enabled: autoSaveEnabled,
+		setEnabled: setAutoSaveEnabled,
+	} = useDraftAutoSave(sessionCwd, "");
 	const [images, setImages] = useState<PendingImage[]>([]);
 	const [dragOver, setDragOver] = useState(false);
 	const taRef = useRef<HTMLTextAreaElement>(null);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const imagesRef = useRef<PendingImage[]>([]);
 	imagesRef.current = images;
+	// Mirror the draft in a ref so the rehydrate effect can read live text
+	// (not the render-time snapshot) inside the async callback.
+	const draftRef = useRef(draft);
+	draftRef.current = draft;
+	// Server-side per-session draft persistence (opt-in). The localStorage
+	// auto-save (hook above) remains the always-on local layer; the server draft
+	// is a fallback restore across rooms. On a 409 revision conflict, we stop
+	// writing until the next explicit user edit.
+	const draftRevisionRef = useRef(0);
+	const draftSyncPendingRef = useRef(false);
+	// Drop the server-side draft whenever the draft text is consumed (send,
+	// virtual command) so a stale snapshot is never resurrected on the next mount.
+	const clearServerDraft = (sid: string | undefined): void => {
+		if (sid) void api.deleteDraft(sid).catch(() => {});
+		draftRevisionRef.current = 0;
+	};
 
 	// ─── Slash commands ─────────────────────────────────────────────────────
 	//
@@ -63,7 +87,6 @@ export function Composer() {
 	// having to wire its own listeners onto window.
 	const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
 	const [slashSelected, setSlashSelected] = useState(0);
-	const sessionCwd = session?.cwd;
 
 	// ─── Prompt history (T-10) ──────────────────────────────────────────────
 	//
@@ -285,6 +308,7 @@ export function Composer() {
 			// clicking. Falling through to the draft-fill path would force
 			// them to also press Enter for no reason.
 			if (dispatchVirtualCommand(cmd.name, "")) {
+				clearServerDraft(session?.sessionId);
 				setDraft("");
 				const ta = taRef.current;
 				if (ta) ta.style.height = "auto";
@@ -362,7 +386,7 @@ export function Composer() {
 			const preview = `data:${mimeType};base64,${data}`;
 
 			const newImage: PendingImage = {
-				id: crypto.randomUUID(),
+				id: randomId(),
 				type: "image",
 				data,
 				mimeType,
@@ -385,7 +409,7 @@ export function Composer() {
 		[addImageFile],
 	);
 
-	function send(): void {
+	function send(steer = false): void {
 		const text = draft;
 		const hasContent = text.trim().length > 0 || images.length > 0;
 		if (!hasContent || disabled) return;
@@ -398,14 +422,35 @@ export function Composer() {
 			const name = (spaceAt < 0 ? trimmed.slice(1) : trimmed.slice(1, spaceAt)).toLowerCase();
 			const args = spaceAt < 0 ? "" : trimmed.slice(spaceAt + 1);
 			if (dispatchVirtualCommand(name, args)) {
+				clearServerDraft(session?.sessionId);
 				setDraft("");
 				const ta = taRef.current;
 				if (ta) ta.style.height = "auto";
 				return;
 			}
 		}
+		// Optimistic bubble BEFORE the draft clears so the message appears in
+		// the scrollback without waiting on the native echo (which lands in
+		// message_start). The reducer clears the bubble when the real echo
+		// arrives.
+		const optimisticId = randomId();
+		const optimisticImages =
+			images.length > 0
+				? images.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }))
+				: undefined;
+		setOptimisticBubble({
+			kind: steer ? "steer" : "user",
+			id: optimisticId,
+			text,
+			images: optimisticImages,
+			sentAt: Date.now(),
+		});
 		const payload: ImageAttachment[] = images.map(({ id: _id, preview: _p, ...rest }) => rest);
-		sendPrompt(text, payload.length > 0 ? payload : undefined);
+		sendPrompt(
+			text,
+			payload.length > 0 ? payload : undefined,
+			steer ? { streamingBehavior: "steer" } : undefined,
+		);
 		// Record the prompt for ArrowUp recall. The hook collapses consecutive
 		// duplicates and ignores recall-then-send-unmodified, so we don't have
 		// to track that here.
@@ -413,8 +458,9 @@ export function Composer() {
 		setDraft("");
 		setImages([]);
 		imagesRef.current = [];
-		const ta = taRef.current;
-		if (ta) ta.style.height = "auto";
+		// Server-side draft is cleared on send (the text lives in the chat).
+		clearServerDraft(session?.sessionId);
+		if (taRef.current) taRef.current.style.height = "auto";
 	}
 
 	function handleKey(e: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -544,9 +590,86 @@ export function Composer() {
 		}
 		if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
 			e.preventDefault();
-			send();
+			// Alt+Enter while streaming steers the current turn instead of queueing.
+			send(e.altKey && isBusy);
 		}
 	}
+
+	// ─── Server-side per-session draft persistence ───────────────────────────
+	const sessionId = session?.sessionId;
+
+	// Rehydrate the server draft once per session. LocalStorage auto-save wins
+	// if it has a draft; otherwise restore the server snapshot (text + images).
+	useEffect(() => {
+		if (!sessionId || !sessionCwd) return;
+		if (readPersistedDraft(sessionCwd)) return; // localStorage restore wins
+		let cancelled = false;
+		void api
+			.getDraft(sessionId)
+			.then((d) => {
+				if (cancelled || (!d.text && d.images.length === 0)) return;
+				if (draftRef.current.length > 0) return; // never clobber live text
+				if (d.text) setDraft(d.text);
+				const restored: PendingImage[] = d.images.map((img) => ({
+					id: randomId(),
+					type: "image" as const,
+					data: img.data,
+					mimeType: img.mimeType,
+					preview: `data:${img.mimeType};base64,${img.data}`,
+				}));
+				if (restored.length > 0) {
+					imagesRef.current = restored;
+					setImages(restored);
+				}
+				draftRevisionRef.current = d.revision;
+			})
+			.catch(() => {
+				// server unreachable — fail-open
+			});
+		return () => {
+				cancelled = true;
+			};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [sessionId, sessionCwd]);
+
+	// Debounced server PUT on draft change. On a 409 revision conflict,
+	// re-read the current revision and keep the in-memory draft (do not
+	// silently overwrite).
+	useEffect(() => {
+		if (!sessionId || !autoSaveEnabled) return;
+		if (draftSyncPendingRef.current) return;
+		// Never write an empty draft back — send() already deleted it.
+		if (draft.trim().length === 0 && imagesRef.current.length === 0) return;
+		const id = setTimeout(() => {
+			void (async () => {
+				draftSyncPendingRef.current = true;
+				try {
+					const imagesPayload: DraftImage[] = imagesRef.current.map((img, i) => ({
+						name: `image-${i + 1}.${img.mimeType === "image/png" ? "png" : "jpg"}`,
+						mimeType: img.mimeType,
+						data: img.data,
+					}));
+					const res = await api.putDraft(sessionId, {
+						text: draft,
+						images: imagesPayload,
+						expectedRevision: draftRevisionRef.current,
+					});
+					draftRevisionRef.current = res.revision;
+				} catch {
+					try {
+						const d = await api.getDraft(sessionId);
+						draftRevisionRef.current = d.revision;
+					} catch {
+						// fail-open
+					}
+				} finally {
+					draftSyncPendingRef.current = false;
+				}
+			})();
+		}, 400);
+		return () => clearTimeout(id);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [draft, images, sessionId, autoSaveEnabled]);
 
 	async function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>): Promise<void> {
 		const items = e.clipboardData?.items;
@@ -657,7 +780,7 @@ export function Composer() {
 								: planModeEnabled
 									? "Plan mode — agent reads + proposes only"
 									: isBusy
-										? "Streaming… enter to queue"
+										? "Streaming… enter to queue · alt+enter to steer"
 										: dragOver
 											? "Drop images here"
 											: "Message omp…"
@@ -679,21 +802,34 @@ export function Composer() {
 						disabled={disabled}
 					/>
 					{isBusy ? (
-						<button
-							type="button"
-							className="btn-danger h-7 gap-1 self-end px-2 text-xs"
-							onClick={() => abort()}
-							aria-label="Stop streaming (Ctrl+.)"
-							title="Stop streaming (Ctrl+.)"
-						>
-							<Square className="h-3 w-3" fill="currentColor" />
-							<span className="font-mono uppercase tracking-meta text-2xs">stop</span>
-						</button>
+						<>
+							<button
+								type="button"
+								className="btn-ghost h-7 gap-1 self-end px-2 text-xs text-thinking"
+								onClick={() => send(true)}
+								disabled={draft.trim().length === 0 && images.length === 0}
+								aria-label="Steer the current turn (alt+enter)"
+								title="Steer the current turn (alt+enter)"
+							>
+								<CornerDownRight className="h-3 w-3" />
+								<span className="font-mono uppercase tracking-meta text-2xs">steer</span>
+							</button>
+							<button
+								type="button"
+								className="btn-danger h-7 gap-1 self-end px-2 text-xs"
+								onClick={() => abort()}
+								aria-label="Stop streaming (Ctrl+.)"
+								title="Stop streaming (Ctrl+.)"
+							>
+								<Square className="h-3 w-3" fill="currentColor" />
+								<span className="font-mono uppercase tracking-meta text-2xs">stop</span>
+							</button>
+						</>
 					) : (
 						<button
 							type="button"
 							className="btn-primary h-7 w-7 p-0 self-end disabled:bg-line-strong"
-							onClick={send}
+							onClick={() => send()}
 							disabled={disabled || (draft.trim().length === 0 && images.length === 0)}
 							aria-label="Send"
 							title="Send"
@@ -720,6 +856,18 @@ export function Composer() {
 							: ""}
 						enter send · shift+enter newline · paste/drop image
 					</span>
+					<button
+						type="button"
+						onClick={() => setAutoSaveEnabled(!autoSaveEnabled)}
+						className={cn(
+							"rounded border border-line bg-paper px-1.5 py-0.5 uppercase tracking-meta",
+							autoSaveEnabled ? "text-success" : "text-ink-3",
+						)}
+						title="Toggle draft auto-save (local)"
+						aria-pressed={autoSaveEnabled}
+					>
+						{autoSaveEnabled ? "autosave on" : "autosave off"}
+					</button>
 				</div>
 			</div>
 		</div>

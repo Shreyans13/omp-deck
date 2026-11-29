@@ -5,6 +5,7 @@ import type { QueuedPrompt } from "@/lib/types";
 import { Markdown } from "@/lib/markdown";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { LazyImage } from "./LazyImage";
 
 /**
  * Renders a prompt the user sent while the agent was mid-turn. The SDK has
@@ -82,7 +83,7 @@ export function QueuedMessage({ msg }: { msg: QueuedPrompt }) {
 	}
 
 	return (
-		<div className={cn("group space-y-1.5", editing ? "opacity-100" : "opacity-70")}>
+		<div className={cn("msg-row group space-y-1.5", editing ? "opacity-100" : "opacity-70")}>
 			<div className="meta flex items-center gap-2">
 				<span>
 					you
@@ -117,11 +118,12 @@ export function QueuedMessage({ msg }: { msg: QueuedPrompt }) {
 			{msg.images && msg.images.length > 0 ? (
 				<div className="flex flex-wrap gap-1.5">
 					{msg.images.map((img, i) => (
-						<img
+						<LazyImage
 							key={i}
 							src={`data:${img.mimeType};base64,${img.data}`}
 							alt={`queued ${i + 1}`}
-							className="h-28 w-28 rounded border border-line object-cover"
+							className="h-28 w-28 overflow-hidden rounded border border-line"
+							imgClassName="block h-full w-full object-cover"
 						/>
 					))}
 				</div>

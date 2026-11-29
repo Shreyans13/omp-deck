@@ -9,6 +9,8 @@ import { CompactionLine } from "./messages/CompactionLine";
 import { TtsrLine } from "./messages/TtsrLine";
 import { IrcLine } from "./messages/IrcLine";
 import { QueuedMessage } from "./messages/QueuedMessage";
+import { LazyImage } from "./messages/LazyImage";
+import { Markdown } from "@/lib/markdown";
 import { PlanApproval } from "./messages/PlanApproval";
 
 export function Chat() {
@@ -19,6 +21,15 @@ export function Chat() {
 	const messages = session?.messages ?? [];
 	const toolCalls = session?.toolCalls ?? {};
 	const queuedPrompts = session?.queuedPrompts ?? [];
+	const optimisticBubble = session?.optimisticBubble ?? null;
+	const statusLabel =
+		session?.status === "streaming"
+			? "working…"
+			: session?.status === "compacting"
+				? "compacting…"
+				: session?.status === "retrying"
+					? "retrying…"
+					: null;
 
 	useEffect(() => {
 		const el = scrollRef.current;
@@ -26,7 +37,7 @@ export function Chat() {
 		if (stickyRef.current) {
 			el.scrollTop = el.scrollHeight;
 		}
-	}, [messages, toolCalls, queuedPrompts]);
+	}, [messages, toolCalls, queuedPrompts, optimisticBubble, statusLabel]);
 
 	function handleScroll(): void {
 		const el = scrollRef.current;
@@ -71,9 +82,47 @@ export function Chat() {
 						}
 					})}
 
+					{optimisticBubble ? (
+						<div className="msg-row space-y-1.5 border-l-2 border-dashed border-line pl-3">
+							<div className="meta">
+								you
+								{optimisticBubble.kind === "steer" ? (
+									<span className="ml-1.5 text-thinking">· steering the current turn…</span>
+								) : (
+									<span className="ml-1.5 text-ink-3">· sending…</span>
+								)}
+							</div>
+							{optimisticBubble.images && optimisticBubble.images.length > 0 ? (
+								<div className="flex flex-wrap gap-1.5">
+									{optimisticBubble.images.map((img, i) => (
+										<LazyImage
+											key={i}
+											src={`data:${img.mimeType};base64,${img.data}`}
+											alt={`pasted ${i + 1}`}
+											className="h-28 w-28 overflow-hidden rounded border border-line"
+											imgClassName="block h-full w-full object-cover"
+										/>
+									))}
+								</div>
+							) : null}
+							{optimisticBubble.text ? <Markdown>{optimisticBubble.text}</Markdown> : null}
+						</div>
+					) : null}
+
 					{queuedPrompts.map((q) => (
 						<QueuedMessage key={q.id} msg={q} />
 					))}
+
+					{statusLabel ? (
+						<div
+							role="status"
+							aria-live="polite"
+							className="font-mono text-2xs uppercase tracking-meta text-ink-3"
+						>
+							{statusLabel}
+						</div>
+					) : null}
+
 					{session.pendingPlanApproval ? (
 						<PlanApproval session={session} />
 					) : null}

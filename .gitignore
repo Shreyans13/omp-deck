@@ -72,3 +72,6 @@ apps/web/ssl/
 # Shared prod workspace + dev-harness scratch dir (local state)
 /workspace/
 .omp/
+
+# Reconcile scratch dir (local, untracked)
+.reconcile/

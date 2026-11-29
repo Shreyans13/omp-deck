@@ -46,7 +46,7 @@ export function ToolCallCard(props: ToolRendererProps) {
 	const summary = summarizeArgs(name, args, intent);
 
 	return (
-		<div className="-mx-1">
+		<div className="msg-row -mx-1">
 			<button
 				type="button"
 				onClick={() => setToolCardOpen(toolCallId, !open)}

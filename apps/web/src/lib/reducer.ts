@@ -14,6 +14,7 @@ import type {
 	ChatMessage,
 	ImageBlock,
 	NoticeMsg,
+	OptimisticBubble,
 	QueuedPrompt,
 	SessionUi,
 	TextBlock,
@@ -68,7 +69,9 @@ export function applyEvent(state: SessionUi, event: AgentSessionEventJson): Sess
 		case "agent_start":
 			return { ...state, lastError: undefined };
 		case "agent_end":
-			return { ...state, status: "idle" };
+			return state.optimisticBubble
+				? { ...state, status: "idle", optimisticBubble: null }
+				: { ...state, status: "idle" };
 
 		// ─── Turn lifecycle ────────────────────────────────────────────────
 		case "turn_start":
@@ -79,7 +82,9 @@ export function applyEvent(state: SessionUi, event: AgentSessionEventJson): Sess
 				lastError: undefined,
 			};
 		case "turn_end":
-			return { ...state, status: "idle" };
+			return state.optimisticBubble
+				? { ...state, status: "idle", optimisticBubble: null }
+				: { ...state, status: "idle" };
 
 		// Synthetic event the deck's bridge emits after the SDK's own turn-end
 		// or compaction-complete, carrying the freshly-computed context-window
@@ -333,12 +338,43 @@ export function applyEvent(state: SessionUi, event: AgentSessionEventJson): Sess
 				queuedAt: Date.now(),
 			};
 			if (Array.isArray(ev.images) && ev.images.length > 0) entry.images = ev.images;
+			// The optimistic bubble this send paired with gives up on the same
+			// native signal — the queued bubble just appended is authoritative.
+			if (state.optimisticBubble && state.optimisticBubble.text === entry.text) {
+				return { ...state, queuedPrompts: [...state.queuedPrompts, entry], optimisticBubble: null };
+			}
 			return { ...state, queuedPrompts: [...state.queuedPrompts, entry] };
 		}
-		case "queue_cleared":
-			return state.queuedPrompts.length === 0
-				? state
-				: { ...state, queuedPrompts: [] };
+		case "queue_cleared": {
+			if (state.queuedPrompts.length === 0 && !state.optimisticBubble) return state;
+			return { ...state, queuedPrompts: [], optimisticBubble: null };
+		}
+
+		// ─── Optimistic bubble (client-synthesized) ─────────────────────────
+		// The store sets this at send time so the chat renders the user's echo
+		// before the server responds. It is cleared by the native signals
+		// above: exact-text `prompt_queued` echo, the real user message_start,
+		// or status returning to idle. Never over the wire.
+		case "optimistic_bubble_set": {
+			const ev = event as {
+				kind?: string;
+				id?: string;
+				text?: string;
+				images?: ImageBlock[];
+				sentAt?: number;
+			};
+			if (typeof ev.text !== "string" || ev.text.trim().length === 0) {
+				return state.optimisticBubble ? { ...state, optimisticBubble: null } : state;
+			}
+			const nextBubble: OptimisticBubble = {
+				kind: ev.kind === "steer" ? "steer" : "user",
+				id: typeof ev.id === "string" && ev.id.length > 0 ? ev.id : nextId("optimistic"),
+				text: ev.text,
+				sentAt: typeof ev.sentAt === "number" ? ev.sentAt : Date.now(),
+			};
+			if (Array.isArray(ev.images) && ev.images.length > 0) nextBubble.images = ev.images;
+			return { ...state, optimisticBubble: nextBubble };
+		}
 
 		// `queue_state` is the authoritative re-broadcast emitted after a
 		// cancel / edit / drain so the client replaces its `queuedPrompts`
@@ -400,16 +436,22 @@ function ingestMessage(state: SessionUi, msg: any): void {
 				synthetic,
 			});
 			// If this real user message corresponds to a previously-queued prompt
-			// (same text, FIFO), drop the queued bubble so we don't render the
-			// same message twice. Synthetic round-trips (slash echoes) don't
-			// originate from the composer, so they never match the queue.
-			if (!synthetic && state.queuedPrompts.length > 0 && text.length > 0) {
-				const idx = state.queuedPrompts.findIndex((q) => q.text === text);
-				if (idx >= 0) {
-					state.queuedPrompts = [
-						...state.queuedPrompts.slice(0, idx),
-						...state.queuedPrompts.slice(idx + 1),
-					];
+			// or the optimistic bubble just rendered (same text, FIFO), drop
+			// the matching bubbles so we don't render the same message twice.
+			// Synthetic round-trips (slash echoes) don't originate from the
+			// composer, so they never match either.
+			if (!synthetic && text.length > 0) {
+				if (state.optimisticBubble && state.optimisticBubble.text === text) {
+					state.optimisticBubble = null;
+				}
+				if (state.queuedPrompts.length > 0) {
+					const idx = state.queuedPrompts.findIndex((q) => q.text === text);
+					if (idx >= 0) {
+						state.queuedPrompts = [
+							...state.queuedPrompts.slice(0, idx),
+							...state.queuedPrompts.slice(idx + 1),
+						];
+					}
 				}
 			}
 			return;
