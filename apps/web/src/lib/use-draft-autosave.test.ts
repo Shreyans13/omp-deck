@@ -12,6 +12,7 @@ import {
 	isAutoSaveEnabled,
 	readPersistedDraft,
 	restorePersistedDraft,
+	rotateDraftOnCwdChange,
 } from "./use-draft-autosave";
 
 function installLocalStorageStub() {
@@ -124,5 +125,44 @@ describe("createDraftAutoSaveStore", () => {
 		const store = createDraftAutoSaveStore("/repo", { debounceMs: 10000 });
 		expect(() => store.setDraft("text")).not.toThrow();
 		expect(readPersistedDraft("/repo")).toBeNull();
+	});
+});
+
+describe("rotateDraftOnCwdChange", () => {
+	test("same cwd: no flush, keeps live text", () => {
+		const r = rotateDraftOnCwdChange("/repo", "/repo", "typed", true);
+		expect(r.flush).toBeNull();
+		expect(r.nextDraft).toBe("typed");
+	});
+
+	test("rotation flushes live text under the OLD cwd and restores the NEW session's persisted draft", () => {
+		stub.setItem("omp-deck:draft:/new-cwd", "persisted-new");
+		const r = rotateDraftOnCwdChange("/old-cwd", "/new-cwd", "typed", true);
+		expect(r.flush).toEqual({ cwd: "/old-cwd", draft: "typed" });
+		expect(r.nextDraft).toBe("persisted-new");
+	});
+
+	test("rotation restores empty draft when new cwd has nothing persisted", () => {
+		const r = rotateDraftOnCwdChange("/old-cwd", "/new-cwd", "typed", true);
+		expect(r.flush).toEqual({ cwd: "/old-cwd", draft: "typed" });
+		expect(r.nextDraft).toBe("");
+	});
+
+	test("rotation with empty live draft does not flush", () => {
+		const r = rotateDraftOnCwdChange("/old-cwd", "/new-cwd", "", true);
+		expect(r.flush).toBeNull();
+		expect(r.nextDraft).toBe("");
+	});
+
+	test("rotation with autosave disabled: no flush, live text kept in memory", () => {
+		const r = rotateDraftOnCwdChange("/old-cwd", "/new-cwd", "typed", false);
+		expect(r.flush).toBeNull();
+		expect(r.nextDraft).toBe("typed");
+	});
+
+	test("rotation to undefined cwd keeps live text and still flushes to the old key", () => {
+		const r = rotateDraftOnCwdChange("/old-cwd", undefined, "typed", true);
+		expect(r.flush).toEqual({ cwd: "/old-cwd", draft: "typed" });
+		expect(r.nextDraft).toBe("typed");
 	});
 });

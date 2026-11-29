@@ -7,6 +7,13 @@
  * never clobbers a non-empty in-memory draft: when the hook is mounted with
  * live text, the in-memory draft wins and the persisted copy stays only as a
  * fallback for the next session.
+ *
+ * At a session boundary (`cwd` changes) the in-memory draft belongs to the
+ * OLD session: it is flushed under the old cwd's key (when autosave is
+ * enabled), any pending debounced write is cancelled (its closure would
+ * otherwise land under the NEW key), and the composer restores the NEW
+ * session's own persisted draft. With autosave off, the live text is kept
+ * in memory but is never written anywhere.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -126,6 +133,38 @@ export function restorePersistedDraft(cwd: string, currentDraft: string, enabled
 	return persisted;
 }
 
+/**
+ * Rotation decision for a session boundary (`cwd` change). Pure and DOM-free
+ * so unit tests can drive it directly.
+ *
+ * - Live text that belongs to the OLD session is flushed under the old cwd's
+ *   key (`flush`) so it survives the switch and is not lost.
+ * - The composer restores the NEW session's own persisted draft (`nextDraft`).
+ * - With autosave off the live text is kept in memory but never written
+ *   anywhere.
+ * - Same-cwd (arg equality) returns `{ nextDraft: liveDraft, flush: null }`.
+ */
+export function rotateDraftOnCwdChange(
+	prevCwd: string | undefined,
+	nextCwd: string | undefined,
+	liveDraft: string,
+	enabled: boolean,
+): { nextDraft: string; flush: { cwd: string; draft: string } | null } {
+	if (prevCwd === nextCwd) {
+		return { nextDraft: liveDraft, flush: null };
+	}
+	const flush =
+		enabled && prevCwd && liveDraft.length > 0
+			? { cwd: prevCwd, draft: liveDraft }
+			: null;
+	const nextDraft = !enabled
+		? liveDraft
+		: nextCwd
+			? restorePersistedDraft(nextCwd, "", true)
+			: liveDraft;
+	return { nextDraft, flush };
+}
+
 export function useDraftAutoSave(
 	cwd: string | undefined,
 	draft: string,
@@ -148,8 +187,18 @@ export function useDraftAutoSave(
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	useEffect(() => {
+		const prev = cwdRef.current;
+		const { nextDraft, flush } = rotateDraftOnCwdChange(prev, cwd, currentRef.current, isEnabled);
+		if (flush) writePersistedDraft(flush.cwd, flush.draft);
+		if (prev !== cwd && debounceRef.current !== null) {
+			// A pending debounced write from the OLD session must not fire
+			// after the swap (its closure would land under the NEW key).
+			clearTimeout(debounceRef.current);
+			debounceRef.current = null;
+		}
 		cwdRef.current = cwd;
-		setCurrent((prev) => (cwd ? restorePersistedDraft(cwd, prev, isEnabled) : prev));
+		currentRef.current = nextDraft;
+		setCurrent(nextDraft);
 	}, [cwd, isEnabled]);
 
 	const schedulePersist = useCallback((value: string): void => {
