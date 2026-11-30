@@ -5,15 +5,17 @@
 #
 # Isolates from production: separate project (omp-deck-dev), separate image,
 # dev ports (8789 server / 5174 Vite, loopback-only), separate kb/data/agent
-# dirs under ./.deck-dev/ (copies, never prod's). The prod stack
-# (omp-deck / 8788) is untouched.
+# dirs under ./.deck-dev/ (copies, never prod's), and no provider or Telegram
+# secrets (scrubbed below). The prod stack (omp-deck / 8788) is untouched.
 #
-# Whole-repo mount (.:/app): sources are live-mounted — edits are visible in
-# the container without rebuilds and Vite HMR works. Dependencies are installed
-# container-locally at build time (bun install in Dockerfile.dev); the bind
-# mount shadows the image's node_modules, so runtime node_modules come from the
-# mounted tree — keep host ./node_modules in sync (bun install).
-# No HTTPS, no host networking, no named shadow volumes.
+# Surgical source mounts (NOT a whole-repo mount): only the manifests, the
+# source trees, and the host-installed node_modules — so prod's ./kb, ./data,
+# ./agent, ./workspace-adjacent state, .git, and any root .env stay invisible
+# to the dev container. Runtime node_modules come from the mounted tree —
+# keep host ./node_modules in sync (`bun install`) before `up`.
+# No HTTPS by default; if apps/web/ssl/{ca,server,server-key}.pem exist (gitignored,
+# live-mounted via ./apps), Vite switches to HTTPS — point the browser at
+# https://127.0.0.1:5174 instead. No host networking, no named shadow volumes.
 
 name: omp-deck-dev
 
@@ -32,9 +34,9 @@ services:
       - "127.0.0.1:8789:8789"
       - "127.0.0.1:5174:5174"
     environment:
-      # Stale-dist guard: empty value is dropped by resolveWebDist's Boolean(c)
-      # filter (apps/server/src/config.ts). Vite owns the web half — never serve
-      # a baked/stale dist from the mounted tree.
+      # Empty value is authoritative (resolveWebDist returns undefined for
+      # explicit empty — no fallback to cwd-relative layouts). Vite owns the
+      # web half — never serve a baked/stale dist from the mounted tree.
       OMP_DECK_WEB_DIST: ""
       # Dev-only managed-state dir (sibling of prod data; same container path as prod).
       OMP_DECK_DATA_DIR: "/data/omp-deck"
@@ -47,13 +49,29 @@ services:
       OMP_DECK_WEB_PORT: "5174"
       NODE_ENV: "development"
       OMP_DECK_KB_ROOT: "/home/bun/kb"
-      # Dev must not pick up the host's provider keys.
+      # Scrubbed so the seeded ./.deck-dev/data/.env (copied from prod's .env)
+      # and seed-time provider keys cannot reach the dev stack. Compose env
+      # wins over the managed .env (loadManagedEnvIntoProcess only sets keys
+      # absent from process.env); all three are non-secret-or-required tokens
+      # that must never ride the dev loop.
       ANTHROPIC_API_KEY: ""
       OPENAI_API_KEY: ""
+      OPENROUTER_API_KEY: ""
+      GROQ_API_KEY: ""
+      GOOGLE_API_KEY: ""
       GEMINI_API_KEY: ""
+      XAI_API_KEY: ""
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_ALLOWED_USERS: ""
     volumes: !override
-      # Repo root bind-mount — sources are live-mounted.
-      - .:/app
+      # Surgical source mounts — do NOT mount the repo root (.:/app would hand
+      # the dev stack prod's kb/data/agent/workspace, .git, and every root .env).
+      - ./package.json:/app/package.json
+      - ./bun.lock:/app/bun.lock
+      - ./tsconfig.base.json:/app/tsconfig.base.json
+      - ./node_modules:/app/node_modules
+      - ./packages:/app/packages
+      - ./apps:/app/apps
       # Dev-only copies of prod's kb/data/agent (seeded by the launcher; never
       # prod's live data — dev must not corrupt or share it).
       - ./.deck-dev/kb:/home/bun/kb

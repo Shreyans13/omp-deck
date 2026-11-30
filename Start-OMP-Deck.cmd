@@ -13,18 +13,22 @@ set "DECK_URL=http://127.0.0.1:5174"
 set "COMPOSE=docker compose -f docker-compose.yml -f docker-compose.dev.yml"
 
 set "RESEED=0"
+set "CMD=start"
+set "SEEN=0"
+:parse_args
+if "%~1"=="" goto parse_done
 if /I "%~1"=="--reseed" set "RESEED=1"
 if /I "%~1"=="--seed" set "RESEED=1"
-if /I "%~2"=="--reseed" set "RESEED=1"
-if /I "%~2"=="--seed" set "RESEED=1"
-if /I "%~3"=="--reseed" set "RESEED=1"
-if /I "%~3"=="--seed" set "RESEED=1"
-
-set "CMD=start"
-if "%~1"=="--reseed" goto cmd_default
-if "%~1"=="--seed" goto cmd_default
-if not "%~1"=="" set "CMD=%~1"
-:cmd_default
+if "%SEEN%"=="0" (
+  if /I "%~1"=="stop" ( set "CMD=stop" & set "SEEN=1" )
+  if /I "%~1"=="status" ( set "CMD=status" & set "SEEN=1" )
+  if /I "%~1"=="logs" ( set "CMD=logs" & set "SEEN=1" )
+  if /I "%~1"=="foreground" ( set "CMD=foreground" & set "SEEN=1" )
+  if /I "%~1"=="start" ( set "CMD=start" & set "SEEN=1" )
+)
+shift
+goto parse_args
+:parse_done
 
 if /I "%CMD%"=="stop" goto stop
 if /I "%CMD%"=="status" goto status
@@ -49,6 +53,17 @@ call :seed_sub "%DATA%" ".\.deck-dev\data" "data"
 if errorlevel 1 exit /b 1
 call :seed_sub "%AGENT%" ".\.deck-dev\agent" "agent"
 if errorlevel 1 exit /b 1
+
+rem A stale .env from an older seed still means prod secrets ride along —
+rem warn rather than silently pass. Fresh seeds exclude .env at copy time.
+if exist ".\.deck-dev\data\.env" (
+  echo   warning: .\.deck-dev\data\.env contains prod-side values - blank sensitive keys or delete it.
+)
+
+rem If dev certs exist, Vite switches to HTTPS — the plain http URL breaks.
+if exist "apps\web\ssl\server.pem" (
+  echo   note: apps\web\ssl\ exists - Vite is serving HTTPS; open https://127.0.0.1:5174 instead.
+)
 
 %COMPOSE% up -d --build
 if errorlevel 1 (
@@ -133,7 +148,7 @@ goto seed_done
 :seed_check_src
 if not exist "%~1" goto seed_missing
 echo   %~3: seeding %~2 from "%~1" ...
-robocopy "%~1" "%~2" /E /COPY:DAT /DCOPY:T /R:0 /W:0 >NUL
+robocopy "%~1" "%~2" /E /COPY:DAT /DCOPY:T /R:0 /W:0 /XF .env >NUL
 if %errorlevel% geq 8 goto seed_fail
 echo   %~3: done
 goto seed_done

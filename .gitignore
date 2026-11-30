@@ -75,3 +75,9 @@ apps/web/ssl/
 
 # Reconcile scratch dir (local, untracked)
 .reconcile/
+
+# Prod data dirs — bound into the container, never committed (kb = local wiki,
+# data = managed .env/SQLite, agent = local omp dirs)
+/kb/
+/data/
+/agent/

@@ -163,7 +163,11 @@ async function main(): Promise<void> {
 				// Derive the Vite dev server URL from the request's Host header
 				// so LAN users see the correct address instead of 127.0.0.1.
 				const host = req.headers.get("host") ?? "127.0.0.1";
-				const viteUrl = `http://${host.replace(/:\d+$/, `:${config.webPort}`)}`;
+				// Strip any port the Host carries, then append the Vite web port —
+				// otherwise a bare hostname (e.g. a Tailscale name) produces a
+				// portless URL. IPv6 literals keep their brackets.
+				const bare = host.replace(/:\d+$/, "");
+				const viteUrl = `http://${bare}:${config.webPort}`;
 				return new Response(LANDING_HTML_TEMPLATE(viteUrl), {
 					headers: { "content-type": "text/html; charset=utf-8" },
 				});

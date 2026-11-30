@@ -95,8 +95,10 @@ docker compose up -d --build
 Open <http://127.0.0.1:5173> — web (Vite) on `127.0.0.1:5173`, API server on
 `127.0.0.1:8788`, both loopback-only (the image has no auth of its own; front
 it with Tailscale or an SSH tunnel to reach it from another device). Defaults:
-host bind-mounts `./kb` (markdown root), `./data` (SQLite + managed state),
-`./agent` (sessions + auth db), `./workspace` (agent working dir). Copy
+host bind-mounts `./kb` (markdown root), `./data` (SQLite + managed state —
+the container's `./data/.env` is the deck's managed state), `./agent`
+(passed to the `OMP_AGENT_DIR` onboarding probe; the SDK does not read it),
+`./workspace` (agent working dir). Copy
 `.env.example` to `.env` (gitignored; `.env.example` is committed) to
 override the host bind-mounts (`OMP_DECK_KB_HOST`, `OMP_DECK_DATA`,
 `OMP_DECK_AGENT_HOST`, `OMP_DECK_WORKSPACE`) and the provider keys. Ports,
@@ -104,9 +106,10 @@ log level, and in-container bind host are hardcoded in `docker-compose.yml`
 (`8788`/`5173`, `info`, `0.0.0.0` in-container); host publish stays loopback-only.
 
 **Development** — the dev service runs **only in a docker stack**, never on
-the host bare. The repo is bind-mounted into `/app` with host-installed
-node_modules (`bun install`), so host edits land live (bun --hot + Vite HMR)
-while the environment stays exactly what production runs:
+the host bare. App code and manifests are bind-mounted into `/app` with
+host-installed node_modules (`bun install`), so host edits land live
+(bun --hot + Vite HMR) while the environment stays exactly what production
+runs:
 
 ```sh
 bash Start-OMP-Deck.sh    # Windows: double-click Start-OMP-Deck.cmd
@@ -116,8 +119,13 @@ Open <http://127.0.0.1:5174> — web (Vite) on `127.0.0.1:5174`, API server on
 `127.0.0.1:8789`, both loopback-only. Dev is fully isolated from production:
 own image (`omp-deck-dev`), own project (`omp-deck-dev`), ports
 `8789`/`5174`, and kb/data/agent are **copies** under `./.deck-dev/`
-(seeded once by the launcher — never prod's live data). No HTTPS, no host
-networking, no named shadow volumes. Stop with `bash Start-OMP-Deck.sh stop`
+(seeded once by the launcher — never prod's live data, and never the
+prod `.env` — provider/telegram keys come from compose scrubs, never from
+prod). The dev stack mounts only the app (`apps/`, `packages/`, root
+manifests) — not prod's `./kb`, `./data`, `./agent`, or `./workspace`
+state. No HTTPS (unless dev certs exist under `apps/web/ssl/`, in which
+case Vite serves HTTPS), no host networking, no named shadow volumes.
+Stop with `bash Start-OMP-Deck.sh stop`
 (`stop` / `status` / `logs` subcommands too; Windows: `Start-OMP-Deck.cmd`).
 
 Updates run **host-side** — the repo is bind-mounted, so install and add

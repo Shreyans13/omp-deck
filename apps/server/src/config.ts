@@ -21,8 +21,9 @@ export interface Config {
 	draftsRoot: string;
 	/**
 	 * Prompt to fire automatically on every NEW session once a WS subscriber
-	 * attaches. Empty string or null disables. Default: "/start" (expands to the
-	 * ~/.omp/agent/commands/start.md slash command if present).
+	 * attaches. null/empty disables (the default — a fresh session lands empty).
+	 * `/start` (expands to ~/.omp/agent/commands/start.md when present) is the
+	 * usual opt-in.
 	 */
 	autoStartCommand: string | null;
 }
@@ -96,12 +97,12 @@ export function loadConfig(): Config {
 	const dataDir = path.dirname(dbPath);
 	return {
 		host: process.env.OMP_DECK_HOST?.trim() || "127.0.0.1",
-	port: parseInt10(process.env.OMP_DECK_PORT, 8788),
-	webPort: parseInt10(process.env.OMP_DECK_WEB_PORT, 5173),
+		port: parseInt10(process.env.OMP_DECK_PORT, 8788),
+		webPort: parseInt10(process.env.OMP_DECK_WEB_PORT, 5173),
 		defaultCwd: path.resolve(defaultCwd),
 		extraWorkspaces: extra.map((p) => path.resolve(p)),
 		agentDir,
-	webDist,
+		webDist,
 		devMode: process.env.NODE_ENV !== "production",
 		// 5 minutes default. Set to 0 to disable reaping (kernels live until SIGINT).
 		idleTimeoutMs: parseInt10(process.env.OMP_DECK_IDLE_TIMEOUT_MS, 5 * 60_000),
@@ -112,8 +113,9 @@ export function loadConfig(): Config {
 		draftsRoot: path.resolve(
 			process.env.OMP_DECK_DRAFTS_ROOT?.trim() || path.join(dataDir, "drafts"),
 		),
-		// Set OMP_DECK_AUTO_START="" or "0" to disable, or to any other prompt
-		// string to override the default "/start" slash-command invocation.
+		// Disabled by default. Empty/"0"/"false" map to null; any other string
+		// is the prompt to fire (typically /start, backed by
+		// ~/.omp/agent/commands/start.md).
 		autoStartCommand: parseAutoStart(process.env.OMP_DECK_AUTO_START),
 	};
 }
