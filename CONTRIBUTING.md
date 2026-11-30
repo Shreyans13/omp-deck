@@ -34,10 +34,9 @@ committed) for any `OMP_DECK_*` overrides — never commit `.env`.
 ## Dev loop
 
 The dev service runs **only in a docker stack** — never host-side. The
-container bakes its own full install at image build time (production deps
-plus devDependencies); the repo is bind-mounted into `/app` so host edits
-land live. Update commands run inside the container, writes land on the
-host tree:
+repo is bind-mounted into `/app` with host-installed node_modules
+(`bun install`), so host edits land live. Update commands run **host-side**,
+writes land on the host tree:
 
 ```sh
 # Preferred: the launcher (Windows: double-click Start-OMP-Deck.cmd)
@@ -54,9 +53,9 @@ dev copies under `./.deck-dev/` (`kb`, `data`, `agent` — never the prod
 No HTTPS, no host networking, no named shadow volumes.
 
 ```sh
-# inside the container — package.json / bun.lock update on the HOST tree
-docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun install
-docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun add <pkg>
+# host-side — the repo is bind-mounted, so installs/adds land on the host tree
+bun install
+bun add <pkg>
 
 # logs, stop, status
 docker compose -f docker-compose.yml -f docker-compose.dev.yml logs -f omp-deck
@@ -70,8 +69,9 @@ half — `OMP_DECK_WEB_DIST` stays empty in dev).
 
 ### What differs from production
 
-- **Same environment, same user** — `USER 1000:1000`, full addons at build
-  time; `NODE_ENV=development`; server on `8789`; nothing else differs.
+- **Same environment, same user** — `USER 1000:1000`, host-installed
+  node_modules (bind-mounted tree); `NODE_ENV=development`; server on
+  `8789`; nothing else differs.
 - **Development-only data** — `OMP_DECK_DB_PATH=/data/omp-deck/deck.dev.db`,
   `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_AGENT_DIR=/data/omp-agent`, served
   by dev copies under `./.deck-dev/` (`kb`, `data`, `agent`, seeded once by

@@ -6,7 +6,7 @@ The [`omp`](https://github.com/can1357/oh-my-pi) terminal agent is excellent at 
 
 pi is known for its flexibility and omp applies some opinions on how to leverage it more effectively. omp-deck is best understood as a web interface for omp with a small set of additional opinions applied on top of omp. 
 
-> **Status:** v0.5.0 — cross-platform CI matrix, Linux container builds and boots, Mac/Linux launcher. See [CHANGELOG.md](./CHANGELOG.md).
+> **Status:** v0.6.1 — cross-platform CI matrix, Linux container builds and boots, Mac/Linux launcher. See [CHANGELOG.md](./CHANGELOG.md).
 
 ![omp-deck chat surface — live tool calls + orientation summary](./docs/screenshots/00-hero-chat-paper.png)
 
@@ -98,13 +98,14 @@ it with Tailscale or an SSH tunnel to reach it from another device). Defaults:
 host bind-mounts `./kb` (markdown root), `./data` (SQLite + managed state),
 `./agent` (sessions + auth db), `./workspace` (agent working dir). Copy
 `.env.example` to `.env` (gitignored; `.env.example` is committed) to
-override anything — `OMP_DECK_KB_HOST`, `OMP_DECK_DATA`,
-`OMP_DECK_AGENT_HOST`, `OMP_DECK_WORKSPACE`, `OMP_DECK_PORT`,
-`OMP_DECK_WEB_PORT`, `LOG_LEVEL`, provider keys.
+override the host bind-mounts (`OMP_DECK_KB_HOST`, `OMP_DECK_DATA`,
+`OMP_DECK_AGENT_HOST`, `OMP_DECK_WORKSPACE`) and the provider keys. Ports,
+log level, and in-container bind host are hardcoded in `docker-compose.yml`
+(`8788`/`5173`, `info`, `0.0.0.0` in-container); host publish stays loopback-only.
 
 **Development** — the dev service runs **only in a docker stack**, never on
-the host bare. The repo is bind-mounted into a container that bakes its own
-full install at build time, so host edits land live (bun --hot + Vite HMR)
+the host bare. The repo is bind-mounted into `/app` with host-installed
+node_modules (`bun install`), so host edits land live (bun --hot + Vite HMR)
 while the environment stays exactly what production runs:
 
 ```sh
@@ -119,11 +120,12 @@ own image (`omp-deck-dev`), own project (`omp-deck-dev`), ports
 networking, no named shadow volumes. Stop with `bash Start-OMP-Deck.sh stop`
 (`stop` / `status` / `logs` subcommands too; Windows: `Start-OMP-Deck.cmd`).
 
-Updates run **inside** the container — no host-side Bun:
+Updates run **host-side** — the repo is bind-mounted, so install and add
+there. The dev service picks changes up live:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun install
-docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun add <pkg>
+bun install
+bun add <pkg>
 ```
 
 For container-based deployment, the repo ships a `Dockerfile` (oven/bun base,

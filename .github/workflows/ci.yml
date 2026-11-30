@@ -90,6 +90,9 @@ jobs:
           echo
           echo "=== /api/tasks ==="
           curl -fs http://127.0.0.1:8788/api/tasks
+          echo
+          echo "=== / (Vite 5173) ==="
+          curl -fs http://127.0.0.1:5173/ > /dev/null
 
       - name: cleanup
         if: always()

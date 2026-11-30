@@ -45,6 +45,7 @@ seed() {
 
     if [ ! -e "$src" ]; then
       echo "  $name: no prod source found at $src — skipping seed."
+      mkdir -p "$dest"
       return 0
     fi
 

@@ -5,6 +5,7 @@ import * as path from "node:path";
 export interface Config {
 	host: string;
 	port: number;
+	webPort: number;
 	defaultCwd: string;
 	extraWorkspaces: string[];
 	agentDir?: string;
@@ -51,14 +52,25 @@ export function splitList(value: string | undefined): string[] {
 }
 
 function resolveWebDist(): string | undefined {
-	const explicit = process.env.OMP_DECK_WEB_DIST?.trim();
+	// Explicit env var is authoritative. An explicit empty value (what the
+	// shipped prod/dev containers set) disables dist serving entirely — no
+	// fallback to well-known layouts. Only when the var is entirely absent
+	// (bare `bun run` in a repo tree) do the legacy cwd-relative candidates apply.
+	if (process.env.OMP_DECK_WEB_DIST !== undefined) {
+		const explicit = process.env.OMP_DECK_WEB_DIST.trim();
+		if (!explicit) return undefined;
+		try {
+			return fs.statSync(explicit).isDirectory() ? explicit : undefined;
+		} catch {
+			return undefined;
+		}
+	}
 	const candidates = [
-		explicit,
 		// Common deployment layouts:
 		path.resolve(process.cwd(), "public"),
 		path.resolve(process.cwd(), "../web/dist"),
 		path.resolve(process.cwd(), "../../apps/web/dist"),
-	].filter((c): c is string => Boolean(c));
+	];
 	for (const c of candidates) {
 		try {
 			if (fs.statSync(c).isDirectory()) return c;
@@ -84,11 +96,12 @@ export function loadConfig(): Config {
 	const dataDir = path.dirname(dbPath);
 	return {
 		host: process.env.OMP_DECK_HOST?.trim() || "127.0.0.1",
-		port: parseInt10(process.env.OMP_DECK_PORT, 8788),
+	port: parseInt10(process.env.OMP_DECK_PORT, 8788),
+	webPort: parseInt10(process.env.OMP_DECK_WEB_PORT, 5173),
 		defaultCwd: path.resolve(defaultCwd),
 		extraWorkspaces: extra.map((p) => path.resolve(p)),
 		agentDir,
-		webDist,
+	webDist,
 		devMode: process.env.NODE_ENV !== "production",
 		// 5 minutes default. Set to 0 to disable reaping (kernels live until SIGINT).
 		idleTimeoutMs: parseInt10(process.env.OMP_DECK_IDLE_TIMEOUT_MS, 5 * 60_000),

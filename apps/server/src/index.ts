@@ -163,7 +163,7 @@ async function main(): Promise<void> {
 				// Derive the Vite dev server URL from the request's Host header
 				// so LAN users see the correct address instead of 127.0.0.1.
 				const host = req.headers.get("host") ?? "127.0.0.1";
-				const viteUrl = `http://${host.replace(/:\d+$/, ":5173")}`;
+				const viteUrl = `http://${host.replace(/:\d+$/, `:${config.webPort}`)}`;
 				return new Response(LANDING_HTML_TEMPLATE(viteUrl), {
 					headers: { "content-type": "text/html; charset=utf-8" },
 				});

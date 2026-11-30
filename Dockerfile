@@ -28,18 +28,18 @@ WORKDIR /app
 # present so bun's frozen-lockfile resolver sees the same workspace graph
 # the lockfile was generated against — including the telegram bridge,
 # whose runtime is opt-in but whose manifest is part of the lockfile.
-COPY package.json bun.lock* tsconfig.base.json ./
-COPY packages/protocol/package.json packages/protocol/
-COPY apps/server/package.json apps/server/
-COPY apps/web/package.json apps/web/
-COPY apps/bridges/telegram/package.json apps/bridges/telegram/
+COPY --chown=1000:1000 package.json bun.lock* tsconfig.base.json ./
+COPY --chown=1000:1000 packages/protocol/package.json packages/protocol/
+COPY --chown=1000:1000 apps/server/package.json apps/server/
+COPY --chown=1000:1000 apps/web/package.json apps/web/
+COPY --chown=1000:1000 apps/bridges/telegram/package.json apps/bridges/telegram/
 # Full deps (NOT --production): devDependencies (vite) are needed at runtime.
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile && chown -R 1000:1000 /app
 
 # Sources for runtime (Bun executes TS natively — no transpile step).
-COPY packages/protocol packages/protocol
-COPY apps/server apps/server
-COPY apps/web apps/web
+COPY --chown=1000:1000 packages/protocol packages/protocol
+COPY --chown=1000:1000 apps/server apps/server
+COPY --chown=1000:1000 apps/web apps/web
 
 # OMP_DECK_WEB_DIST stays empty — the server serves no prebuilt bundle;
 # Vite owns the web half on OMP_DECK_WEB_PORT.

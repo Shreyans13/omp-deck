@@ -43,8 +43,8 @@ no auth layer in the image (front with Tailscale/SSH tunnel):
   `/data/omp-deck` · `./agent` → `/data/omp-agent` · `./workspace` →
   `/workspace`.
 - Key env: `OMP_DECK_HOST=0.0.0.0` (in-container), `OMP_DECK_PORT=8788`,
-  `OMP_DECK_WEB_PORT=5173`, `OMP_DECK_WEB_DIST=""` (empty → dropped by
-  `resolveWebDist()`; the server serves no static dist and Vite owns the
+  `OMP_DECK_WEB_PORT=5173`, `OMP_DECK_WEB_DIST=""` (explicit empty is authoritative — no
+  fallback to cwd-relative layouts; the server serves no static dist and Vite owns the
   web half), `OMP_DECK_DEFAULT_CWD=/workspace`,
   `OMP_DECK_KB_ROOT=/home/bun/kb`, `OMP_AGENT_DIR=/data/omp-agent`,
   `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_DECK_DB_PATH=/data/omp-deck/deck.db`,
@@ -106,7 +106,7 @@ removed.
 |---|---|---|---|
 | `OMP_DECK_DB_PATH` | `apps/server/data/deck.db` | yes | SQLite database path. Use absolute path in production. |
 | `OMP_DECK_DATA_DIR` | `%LOCALAPPDATA%/omp-deck` (Win) / `$XDG_CONFIG_HOME/omp-deck` (Unix) | yes | Directory for managed `.env`, audit log, bridge state. |
-| `OMP_DECK_WEB_DIST` | auto-detected | yes | Static web bundle dir. Shipped prod/dev containers set it to `""` (empty → dropped by `resolveWebDist()`), so the server serves no static dist and Vite owns the web half. |
+| `OMP_DECK_WEB_DIST` | auto-detected | yes | Static web bundle dir. Shipped prod/dev containers set it to `""` (explicit empty → serving disabled, no fallback), so the server serves no static dist and Vite owns the web half. |
 
 ### Logging
 

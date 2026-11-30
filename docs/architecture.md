@@ -148,8 +148,9 @@ Chat is fully store-driven because it needs cross-session state.
 - `apps/web/dist/` — static bundle, served by the deck server only when
   `OMP_DECK_WEB_DIST` resolves to it. The shipped prod and dev containers
   serve no dist: Vite owns the web half (prod `5173`, dev `5174`), so the
-  containers set `OMP_DECK_WEB_DIST=""` and the server falls back to its
-  landing stub.
+  containers set `OMP_DECK_WEB_DIST=""` — an explicit empty value is
+  authoritative and disables dist serving entirely (no fallback to the
+  cwd-relative layouts) — and the server shows its landing stub.
 - `apps/server/dist/` — bundled server (`bun build --target=bun`). Not used
   by the shipped containers: prod runs `bun run serve` (server + Vite) and
   dev runs `bun run dev` (`bun --hot` + Vite HMR, bind-mounted repo). They

@@ -2,9 +2,9 @@
 #
 # omp-deck — development image (separate from the production Dockerfile).
 #
-# Sources are bind-mounted at runtime (.:/app), never baked into the image.
-# Dependencies are installed at build time (container-local node_modules), so
-# the dev loop does not rely on host-side node_modules being present.
+# Whole repo is bind-mounted at runtime (.:/app), never baked into the image.
+# Runtime node_modules come from the mounted tree — install them host-side
+# (`bun install`) before `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.
 # No dist is built — Vite serves the web half at runtime.
 #
 # Build:
@@ -17,17 +17,6 @@
 FROM oven/bun:1.3.14
 
 WORKDIR /app
-
-# Workspace manifests + lockfile only (cache-friendly). No sources, no node_modules, no dist.
-# NOTE: apps/desktop has no package.json (stale, not a workspace entry) — never ship it.
-COPY package.json bun.lock* ./
-COPY packages/protocol/package.json packages/protocol/
-COPY apps/web/package.json apps/web/
-COPY apps/server/package.json apps/server/
-COPY apps/bridges/telegram/package.json apps/bridges/telegram/
-
-# Full deps (devDependencies included — vite/bun are needed at runtime).
-RUN bun install --frozen-lockfile
 
 # Stale-dist guard: Vite owns the web half; never serve a baked dist.
 ENV OMP_DECK_WEB_DIST="" \

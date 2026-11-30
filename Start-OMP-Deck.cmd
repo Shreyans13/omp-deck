@@ -139,6 +139,7 @@ echo   %~3: done
 goto seed_done
 :seed_missing
 echo   %~3: no prod source at "%~1" - skipping
+mkdir "%~2" >NUL 2>&1
 goto seed_done
 :seed_fail
 echo ERROR: failed to copy %~3 from "%~1"
