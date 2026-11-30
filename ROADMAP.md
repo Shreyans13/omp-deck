@@ -5,7 +5,7 @@
 
 ---
 
-## Current State (as of 2026-11-29)
+## Current State (as of 2026-11-30)
 
 - **Version:** 0.6.1 (from Shreyans13 fork)
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
@@ -20,7 +20,7 @@
 | # | Phase | Item | Status | Priority | Issue |
 |---|---|---|---|---|---|
 | 1.1 | Dev-in-container | Execute the dev-in-container plan — `docs/plans/dev-in-container.md` (critique log: `docs/plans/dev-in-container-critiques.md`) | DONE — PR #4 merged 2026-11-28 | P0 | — (issues disabled) |
-| 1.2 | Dev-in-container hardening | `chore/dev-in-container-wip` — secret scrub, surgical source mounts, honest docs, autoStart off by default | OPEN — PR pending | P0 | — (issues disabled) |
+| 1.2 | Dev-in-container hardening | `chore/dev-in-container-wip` — secret scrub, surgical source mounts, honest docs, autoStart off by default | DONE — PR #7 merged 2026-11-30 | P0 | — (issues disabled) |
 
 Followed by: item 1.3+ (whatever the human picks after merge).
 
@@ -28,9 +28,8 @@ Followed by: item 1.3+ (whatever the human picks after merge).
 
 ## Next Up — the very next thing
 
-**Item 1.2 — PR open (pending review).** Branch `chore/dev-in-container-wip` (`f2b65f8` + `e268205` + `8d62baf`). Hardens the post-merge dev-in-container stack: surgical source mounts (`./apps`, `./packages`, `./node_modules` + manifests — repo root, `.git`, `./kb`, `./data`, `./agent`, root `.env` never reach the container), prod `.env` never seeded into `./.deck-dev/` (tar exclude + sensitive-key scrub), dev env blanks all provider + Telegram keys (ANTHROPIC/OPENAI/OPENROUTER/GROQ/GOOGLE/GEMINI/XAI keys + TELEGRAM_BOT_TOKEN/TELEGRAM_ALLOWED_USERS; the launcher scrub also blanks GEMINI_MODEL), `autoStartCommand` disabled by default (new session lands empty), stale-dist guard corrected (explicit empty `OMP_DECK_WEB_DIST` is authoritative), honest docs (agent dir is probe-only; SDK resolves its own dir), Vite URL strips bare Host ports, prod data dirs gitignored.
-
-**Merge status:** PR pending; `main` continues with PR #4's core. Verified: server 204 pass / protocol 13 pass / `tsc --noEmit` clean (2026-11-29).
+**Item 1.2 — merged 2026-11-30** (merge commit `6799df8`, 8 commits incl. review-driven fixes). Branch `chore/dev-in-container-wip`. Hardens the post-merge dev-in-container stack: surgical source mounts (`./apps`, `./packages`, `./node_modules` + manifests — repo root, `.git`, `./kb`, `./data`, `./agent`, root `.env` never reach the container), prod `.env` never seeded into `./.deck-dev/` (tar exclude + sensitive-key scrub), dev env blanks all provider + Telegram keys (ANTHROPIC/OPENAI/OPENROUTER/GROQ/GOOGLE/GEMINI/XAI keys + TELEGRAM_BOT_TOKEN/TELEGRAM_ALLOWED_USERS; the launcher scrub also blanks GEMINI_MODEL), `autoStartCommand` disabled by default (new session lands empty), stale-dist guard corrected (explicit empty `OMP_DECK_WEB_DIST` is authoritative), honest docs (agent dir is probe-only; SDK resolves its own dir), Vite URL strips bare Host ports, prod data dirs gitignored.
+**Merge status:** PR #7 **merged** 2026-11-30 (`6799df8`). `main` now carries the dev-in-container hardening stack. Verified: server 204 pass / protocol 13 pass / tsc clean / root `bun test` 383 pass (2026-11-30); CI run 46369134345 green — docker build + boot smoke, matrix OS, dev compose.
 
 Followed by: item 1.3+ (whatever the human picks after merge).
 
