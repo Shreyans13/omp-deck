@@ -146,6 +146,12 @@ function parseStored(raw: string, filePath: string): Draft {
 	if (typeof text !== "string" || typeof revision !== "number" || !Array.isArray(images)) {
 		throw new DraftStorageError(`corrupt draft file: ${path.basename(filePath)}`);
 	}
+	if (!Number.isInteger(revision) || revision < 0) {
+		throw new DraftStorageError(`corrupt draft file: ${path.basename(filePath)}`);
+	}
+	if (images.length > MAX_DRAFT_IMAGES) {
+		throw new DraftStorageError(`corrupt draft file: ${path.basename(filePath)}`);
+	}
 	try {
 		const validImages = images.map((img, i) => validateImage(img, i));
 		return { text, images: validImages, revision };
@@ -213,11 +219,13 @@ export async function writeDraft(
 export async function clearDraft(root: string, sessionId: string): Promise<void> {
 	assertSafeSessionId(sessionId);
 	const filePath = draftPath(root, sessionId);
-	try {
-		await fs.unlink(filePath);
-	} catch (err) {
-		const code = (err as NodeJS.ErrnoException).code;
-		if (code === "ENOENT") return; // already absent — fine
-		throw new DraftStorageError(`cannot clear draft: ${path.basename(filePath)}`);
-	}
+	await withLock(sessionId, async () => {
+		try {
+			await fs.unlink(filePath);
+		} catch (err) {
+			const code = (err as NodeJS.ErrnoException).code;
+			if (code === "ENOENT") return; // already absent — fine
+			throw new DraftStorageError(`cannot clear draft: ${path.basename(filePath)}`);
+		}
+	});
 }

@@ -161,8 +161,11 @@ Chat is fully store-driven because it needs cross-session state.
 The SDK package is `@oh-my-pi/pi-coding-agent`, pinned in
 `apps/server/package.json`. The deck reads from:
 
-- `~/.omp/agent/` (override `OMP_AGENT_DIR`) — sessions JSONL, auth.db,
-  marketplaces.json, installed_plugins.json.
+- `~/.omp/agent/` (or `PI_CODING_AGENT_DIR`) — sessions JSONL, auth.db,
+  marketplaces.json, installed_plugins.json. **Ephemeral per container
+  recreation.** `OMP_AGENT_DIR` is NOT consumed by the SDK: it's a
+  docker-side hold fed to the onboarding probe's persisted-session
+  count only.
 - The SDK's in-process `ModelRegistry`, `SessionManager`, `Settings`,
   `MarketplaceManager`, `BUILTIN_SLASH_COMMANDS_INTERNAL`,
   `ACP_BUILTIN_SLASH_COMMANDS`, and friends.

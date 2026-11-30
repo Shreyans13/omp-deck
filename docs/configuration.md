@@ -51,8 +51,7 @@ no auth layer in the image (front with Tailscale/SSH tunnel):
   `NODE_ENV=production`, `LOG_LEVEL=info`.
 - Web served by Vite: `http://127.0.0.1:5173`.
 
-**Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). No HTTPS,
-no host networking:
+**Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Loopback-only, no host networking; plain HTTP by default — HTTPS when dev certs exist under `apps/web/ssl/` (`ca`/`server`/`server-key.pem`), in which case Vite serves HTTPS:
 
 - Ports: `127.0.0.1:8789:8789` (server) + `127.0.0.1:5174:5174` (Vite).
 - Copies under `./.deck-dev/` (`kb`, `data`, `agent`) — seeded once from prod
@@ -97,7 +96,7 @@ removed.
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_AUTO_START` | `/start` | no | Prompt fired automatically when a new session opens. Set to `""` or `0` to disable; set to any other string to override the default `/start` slash-command invocation. Requires `~/.omp/agent/commands/start.md` to exist (see [start-command-template](./start-command-template.md)). |
+| `OMP_DECK_AUTO_START` | _(unset — disabled)_ | no | Prompt fired automatically when a new session opens. Disabled by default (unset/empty/`0`/`false` → null); set to `/start` (or another command) to opt in. Requires `~/.omp/agent/commands/start.md` to exist (see [start-command-template](./start-command-template.md)). |
 | `OMP_DECK_IDLE_TIMEOUT_MS` | `300000` (5 min) | no | Milliseconds before an unsubscribed idle session is reaped. `0` disables reaping. |
 
 ### Storage
@@ -106,6 +105,7 @@ removed.
 |---|---|---|---|
 | `OMP_DECK_DB_PATH` | `apps/server/data/deck.db` | yes | SQLite database path. Use absolute path in production. |
 | `OMP_DECK_DATA_DIR` | `%LOCALAPPDATA%/omp-deck` (Win) / `$XDG_CONFIG_HOME/omp-deck` (Unix) | yes | Directory for managed `.env`, audit log, bridge state. |
+| `OMP_DECK_DRAFTS_ROOT` | `<dataDir>/drafts` | yes | Directory of per-session draft JSON files (one file per session). |
 | `OMP_DECK_WEB_DIST` | auto-detected | yes | Static web bundle dir. Shipped prod/dev containers set it to `""` (explicit empty → serving disabled, no fallback), so the server serves no static dist and Vite owns the web half. |
 
 ### Logging

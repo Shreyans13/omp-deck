@@ -71,6 +71,8 @@ services:
       - ./tsconfig.base.json:/app/tsconfig.base.json
       - ./node_modules:/app/node_modules
       - ./packages:/app/packages
+      # apps/web/ssl/{ca,server,server-key}.pem (gitignored, read-mounted via ./apps) are
+      # read by the dev container for Vite HTTPS — accepted same-host tradeoff (uid 1000), not a prod leak.
       - ./apps:/app/apps
       # Dev-only copies of prod's kb/data/agent (seeded by the launcher; never
       # prod's live data — dev must not corrupt or share it).

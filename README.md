@@ -106,10 +106,7 @@ log level, and in-container bind host are hardcoded in `docker-compose.yml`
 (`8788`/`5173`, `info`, `0.0.0.0` in-container); host publish stays loopback-only.
 
 **Development** — the dev service runs **only in a docker stack**, never on
-the host bare. App code and manifests are bind-mounted into `/app` with
-host-installed node_modules (`bun install`), so host edits land live
-(bun --hot + Vite HMR) while the environment stays exactly what production
-runs:
+the host bare. Surgical source mounts (`apps/`, `packages/`, root manifests, host-installed `node_modules/` — no repo root, no `.git`, no root `.env`) land the host tree, so host edits land live with bun --hot + Vite HMR while the environment stays exactly what production runs:
 
 ```sh
 bash Start-OMP-Deck.sh    # Windows: double-click Start-OMP-Deck.cmd
@@ -121,14 +118,11 @@ own image (`omp-deck-dev`), own project (`omp-deck-dev`), ports
 `8789`/`5174`, and kb/data/agent are **copies** under `./.deck-dev/`
 (seeded once by the launcher — never prod's live data, and never the
 prod `.env` — provider/telegram keys come from compose scrubs, never from
-prod). The dev stack mounts only the app (`apps/`, `packages/`, root
-manifests) — not prod's `./kb`, `./data`, `./agent`, or `./workspace`
-state. No HTTPS (unless dev certs exist under `apps/web/ssl/`, in which
-case Vite serves HTTPS), no host networking, no named shadow volumes.
+prod). The dev stack mounts the manifests + host-installed node_modules + source trees only — `package.json`, `bun.lock`, `tsconfig.base.json`, `node_modules/`, `packages/`, `apps/` (no repo root, no `.git`, no root `.env`) — plus the dev-only copies under `./.deck-dev/` (`kb`, `data`, `agent`) and a shared `./workspace` (same tree as prod, by design — dev edits land in the same tree; see `CONTRIBUTING.md`). Prod's `./kb`, `./data`, `./agent`, and the prod `.env` never reach the container. No HTTPS by default (unless dev certs exist under `apps/web/ssl/`, in which case Vite serves HTTPS), no host networking, no named shadow volumes.
 Stop with `bash Start-OMP-Deck.sh stop`
 (`stop` / `status` / `logs` subcommands too; Windows: `Start-OMP-Deck.cmd`).
 
-Updates run **host-side** — the repo is bind-mounted, so install and add
+Updates run **host-side** — the sources are mounted, so install and add
 there. The dev service picks changes up live:
 
 ```sh

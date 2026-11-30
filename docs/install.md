@@ -134,7 +134,7 @@ If any of those fail, see [troubleshooting](#troubleshooting) below.
 
 ## Where state lives
 
-- **omp session/auth data**: the agent dir — `./agent` on the host (prod bind-mount, override `OMP_DECK_AGENT_HOST`), `./.deck-dev/agent` (dev, seeded copy); npm flow keeps `~/.omp/agent/` (override via `OMP_AGENT_DIR`).
+- **omp session/auth data**: the SDK's agent dir — `~/.omp/agent/` in the container (prod and dev), or `PI_CODING_AGENT_DIR`; **ephemeral per container recreation**. The host-side bind-mount `./agent` (prod, override `OMP_DECK_AGENT_HOST`) / `./.deck-dev/agent` (dev, seeded copy) is a docker-side hold passed as `OMP_AGENT_DIR` — consumed only by the persisted-session count in the onboarding probe, NOT by the SDK (the SDK resolves its own dir). npm flow keeps `~/.omp/agent/` (no OMP_AGENT_DIR override — that path is probe-only).
 - **Knowledge base**: `./kb/` (prod, override `OMP_DECK_KB_HOST`) bind-mounted at the container's KB root `/home/bun/kb`; the dev stack uses a copy under `./.deck-dev/kb/` (seeded once from prod's kb). The `/kb` view and the agent read/write the same markdown.
 - **Deck kanban + routines + inbox**: prod `./data/deck.db` (override `OMP_DECK_DATA` / `OMP_DECK_DB_PATH`); dev `./.deck-dev/data/deck.dev.db` (`OMP_DECK_DB_PATH` / `OMP_DECK_DATA_DIR` in `docker-compose.dev.yml`).
 - **Deck-managed env file + audit log**: `<dataDir>/.env` and `<dataDir>/env-audit.log` — `<dataDir>` is `./data` in prod and `./.deck-dev/data` in dev (see [configuration.md](./configuration.md) for `dataDir` resolution rules).

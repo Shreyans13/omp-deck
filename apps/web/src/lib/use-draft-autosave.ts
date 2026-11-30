@@ -143,6 +143,8 @@ export function restorePersistedDraft(cwd: string, currentDraft: string, enabled
  * - With autosave off the live text is kept in memory but never written
  *   anywhere.
  * - Same-cwd (arg equality) returns `{ nextDraft: liveDraft, flush: null }`.
+ * - A pending-draft injection (prevCwd undefined, nextCwd set) with an empty
+ *   persisted slot keeps the live draft instead of discarding it.
  */
 export function rotateDraftOnCwdChange(
 	prevCwd: string | undefined,
@@ -157,10 +159,16 @@ export function rotateDraftOnCwdChange(
 		enabled && prevCwd && liveDraft.length > 0
 			? { cwd: prevCwd, draft: liveDraft }
 			: null;
+	// When the in-memory draft was injected pending-draft text (prevCwd is
+	// undefined — no session was active before the switch), an empty persisted
+	// slot must not clobber it: keep the live draft ("persisted || liveDraft").
+	const restored = nextCwd ? restorePersistedDraft(nextCwd, "", true) : "";
 	const nextDraft = !enabled
 		? liveDraft
 		: nextCwd
-			? restorePersistedDraft(nextCwd, "", true)
+			? prevCwd === undefined
+				? restored || liveDraft
+				: restored
 			: liveDraft;
 	return { nextDraft, flush };
 }
@@ -184,6 +192,8 @@ export function useDraftAutoSave(
 	currentRef.current = current;
 	const [isEnabled, setIsEnabled] = useState<boolean>(enabled ?? isAutoSaveEnabled());
 	const cwdRef = useRef<string | undefined>(cwd);
+	const isEnabledRef = useRef<boolean>(isEnabled);
+	isEnabledRef.current = isEnabled;
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	useEffect(() => {
@@ -202,13 +212,15 @@ export function useDraftAutoSave(
 	}, [cwd, isEnabled]);
 
 	const schedulePersist = useCallback((value: string): void => {
-		if (!cwdRef.current || !isEnabled) return;
+		if (!cwdRef.current || !isEnabledRef.current) return;
 		if (debounceRef.current !== null) clearTimeout(debounceRef.current);
 		debounceRef.current = setTimeout(() => {
 			debounceRef.current = null;
-			if (cwdRef.current && isEnabled) writePersistedDraft(cwdRef.current, value);
+			// Read enabled at fire time, not the closure snapshot — a pending
+			// debounced write must not fire after the user opted out.
+			if (cwdRef.current && isEnabledRef.current) writePersistedDraft(cwdRef.current, value);
 		}, PERSIST_DEBOUNCE_MS);
-	}, [isEnabled]);
+	}, []);
 
 	const setDraft = useCallback(
 		(d: string | ((prev: string) => string)): void => {

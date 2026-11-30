@@ -13,6 +13,9 @@ export const MAX_ENTRIES = 24;
 
 const cache = new Map<string, string>();
 let cachedPromises = new Map<string, Promise<string>>();
+// Incremented on every clearCache() so in-flight decodeAndResize promises
+// know their result must not be written back into the new cache.
+let generation = 0;
 
 export function cacheSize(): number {
 	return cache.size;
@@ -21,6 +24,7 @@ export function cacheSize(): number {
 export function clearCache(): void {
 	cache.clear();
 	cachedPromises = new Map();
+	generation += 1;
 }
 
 function evictIfNeeded(): void {
@@ -100,19 +104,26 @@ function decodeAndResize(sourceUrl: string, maxWidth: number): Promise<string> {
 
 export function getCachedImageSrc(sourceUrl: string, maxWidth: number = DEFAULT_MAX_WIDTH): Promise<string> {
 	if (typeof sourceUrl !== "string" || sourceUrl.length === 0) return Promise.resolve(sourceUrl);
-	const cached = cache.get(sourceUrl);
+	// Key on both source and maxWidth — the same URL at a different width is a
+	// different resize.
+	const key = `${sourceUrl}#${maxWidth}`;
+	const cached = cache.get(key);
 	if (cached !== undefined) return Promise.resolve(cached);
-	const pending = cachedPromises.get(sourceUrl);
+	const pending = cachedPromises.get(key);
 	if (pending) return pending;
+	const gen = generation;
 	const promise = decodeAndResize(sourceUrl, maxWidth).then((out) => {
-		cachedPromises.delete(sourceUrl);
+		// If clearCache() ran while this promise was in flight, the result must
+		// not be written back into the new cache (or the fresh promise map).
+		if (gen !== generation) return out;
+		cachedPromises.delete(key);
 		if (out !== sourceUrl) {
 			// set before eviction so FIFO order reflects this insert
-			cache.set(sourceUrl, out);
+			cache.set(key, out);
 			evictIfNeeded();
 		}
 		return out;
 	});
-	cachedPromises.set(sourceUrl, promise);
+	cachedPromises.set(key, promise);
 	return promise;
 }

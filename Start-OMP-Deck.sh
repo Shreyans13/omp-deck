@@ -53,8 +53,8 @@ seed() {
 
     echo "  $name: seeding $dest from $src..."
     mkdir -p "$dest"
-    # Never seed .env — it carries prod secrets. Everything else copies as-is.
-    (cd "$src" && tar --exclude='.env' --exclude='*/.env' -cf - .) | (cd "$dest" && tar -xf -)
+    # Never seed .env or .env.* — they carry prod secrets. Everything else copies as-is.
+    (cd "$src" && tar --exclude='.env' --exclude='*/.env' --exclude='.env.*' --exclude='*/.env.*' -cf - .) | (cd "$dest" && tar -xf -)
   }
 
   seed_subtree "$KB"   "$dest_dir/kb"    "kb"

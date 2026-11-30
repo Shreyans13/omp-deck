@@ -9,6 +9,10 @@ All notable changes to omp-deck. The format is loosely based on
 
 - **Dev-in-container stack** (`Dockerfile.dev` + `docker-compose.dev.yml`): bind-mounted sources with Vite HMR and `bun --hot`, isolated from the production stack — separate project (`omp-deck-dev`), separate image, ports 8789/5174, own data/agent dirs, prod untouched.
 
+### Upgrade note
+
+- **Auto-start default flips on upgrade:** `OMP_DECK_AUTO_START` is now unset/disabled by default — unset/empty/`0`/`false` resolves to `null`, so a new session lands on an empty composer instead of firing the legacy bridge fallback (`/start`). This is silent: installs that never set the variable will flip from on (legacy behavior) to off without any prompt. Explicitly setting `OMP_DECK_AUTO_START=/start` opts back in. Both dev and prod stacks follow the same default.
+
 ## [0.6.1] — 2026-05-29 — In-app update notification
 
 Small follow-up to v0.6.0. Adds a passive update-check pill in the StatusBar so future releases (this one and onward) become discoverable from inside the deck instead of requiring users to run `npm outdated -g`.
@@ -148,7 +152,7 @@ Removed the composer pill button in favor of the slash-command entry. Plan mode 
 - `docs/slash-commands.md`: `/plan` section + scope row + client-virtual mechanism explanation.
 - `docs/architecture.md`: synthetic events expanded (`todo_phases_set`, `prompt_queued` + `queue_state`, plan-mode trio, `ext_ui_dialog` pair). Broadcast frames list updated. Database tables list fleshed out with routines V1 (`routine_step_runs`, `routine_state`), `env_settings`, `bridge_state`. Stale v0.1 build caveat removed.
 - `docs/themes.md`: third theme (Horizon) documented.
-- `docs/configuration.md`: `OMP_DECK_AUTO_START` default corrected from "empty (disabled)" to `/start` (the actual default — it's opt-OUT, not opt-in).
+- `docs/configuration.md`: `OMP_DECK_AUTO_START` default corrected from "empty (disabled)" to `/start` (the actual default — it's opt-OUT, not opt-in). **Reversed in 0.6.x and later:** code treats unset/empty/`0`/`false` as `null` (disabled by default — opt-in); the row now reads `_(unset — disabled)_`, matching `parseAutoStart` in `config.ts` and the 0.6.x entry below.
 - `CONTRIBUTING.md`: "No unit-test harness" claim retired — 149+ tests across server, 16+ in web/reducer; coverage is partial but real.
 
 ## [0.3.0] — V1 routines, V2 canvas, reliability + notifications, orientation + chat polish

@@ -65,12 +65,17 @@ export function Composer() {
 	// (not the render-time snapshot) inside the async callback.
 	const draftRef = useRef(draft);
 	draftRef.current = draft;
+	const sessionIdRef = useRef(session?.sessionId);
+	sessionIdRef.current = session?.sessionId;
 	// Server-side per-session draft persistence (opt-in). The localStorage
 	// auto-save (hook above) remains the always-on local layer; the server draft
 	// is a fallback restore across rooms. On a 409 revision conflict, we stop
 	// writing until the next explicit user edit.
 	const draftRevisionRef = useRef(0);
 	const draftSyncPendingRef = useRef(false);
+	// Tracks a rescheduled PUT after the draft changed mid-flight (P2a) so
+	// the effect cleanup can cancel it.
+	const serverPutRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	// Drop the server-side draft whenever the draft text is consumed (send,
 	// virtual command) so a stale snapshot is never resurrected on the next mount.
 	const clearServerDraft = (sid: string | undefined): void => {
@@ -602,14 +607,27 @@ export function Composer() {
 	// if it has a draft; otherwise restore the server snapshot (text + images).
 	useEffect(() => {
 		if (!sessionId || !sessionCwd) return;
-		if (readPersistedDraft(sessionCwd)) return; // localStorage restore wins
+		// Every session switch must start from revision 0 — a stale revision from
+		// the previous session would make the first PUT a spurious 409 (or a
+		// silent wrong-session overwrite when the numbers numerically coincide).
+		draftRevisionRef.current = 0;
+		// Deliberate localStorage-first precedence: the always-on auto-save hook
+		// writes a per-cwd snapshot and restores from it synchronously, so it
+		// outranks the server draft, which is keyed per-session. The server
+		// snapshot is only a fallback when localStorage has nothing for this cwd.
+		// Caveat: because localStorage is per-cwd while the server draft is
+		// per-session, switching sessions on the SAME cwd picks up the
+		// localStorage snapshot rather than the new session's server draft.
+		if (readPersistedDraft(sessionCwd)) {
+			// The server draft is never fetched — there is no revision to adopt.
+			draftRevisionRef.current = 0;
+			return;
+		}
 		let cancelled = false;
 		void api
 			.getDraft(sessionId)
 			.then((d) => {
 				if (cancelled || (!d.text && d.images.length === 0)) return;
-				if (draftRef.current.length > 0) return; // never clobber live text
-				if (d.text) setDraft(d.text);
 				const restored: PendingImage[] = d.images.map((img) => ({
 					id: randomId(),
 					type: "image" as const,
@@ -617,11 +635,24 @@ export function Composer() {
 					mimeType: img.mimeType,
 					preview: `data:${img.mimeType};base64,${img.data}`,
 				}));
+				// The server draft is accepted — adopt its revision on every path
+				// below (not when the whole response is rejected).
+				draftRevisionRef.current = d.revision;
+				if (draftRef.current.length > 0) {
+					// Never clobber live text, but still restore the server-side
+					// image attachments — dropping them would silently lose images
+					// the user attached before typing.
+					if (restored.length > 0) {
+						imagesRef.current = restored;
+						setImages(restored);
+					}
+					return;
+				}
+				if (d.text) setDraft(d.text);
 				if (restored.length > 0) {
 					imagesRef.current = restored;
 					setImages(restored);
 				}
-				draftRevisionRef.current = d.revision;
 			})
 			.catch(() => {
 				// server unreachable — fail-open
@@ -634,40 +665,67 @@ export function Composer() {
 
 	// Debounced server PUT on draft change. On a 409 revision conflict,
 	// re-read the current revision and keep the in-memory draft (do not
-	// silently overwrite).
+	// silently overwrite). If the draft changes while a PUT is in flight, a
+	// fresh PUT is rescheduled from the finally block so the newest text is
+	// never dropped. Only one PUT is in flight at a time.
 	useEffect(() => {
 		if (!sessionId || !autoSaveEnabled) return;
 		if (draftSyncPendingRef.current) return;
 		// Never write an empty draft back — send() already deleted it.
 		if (draft.trim().length === 0 && imagesRef.current.length === 0) return;
-		const id = setTimeout(() => {
-			void (async () => {
-				draftSyncPendingRef.current = true;
+		const snapshot = draft;
+		const snapshotImages = imagesRef.current;
+		const putServerDraft = async (text: string, imgs: PendingImage[]): Promise<void> => {
+			draftSyncPendingRef.current = true;
+			try {
+				const imagesPayload: DraftImage[] = imgs.map((img, i) => ({
+					name: `image-${i + 1}.${img.mimeType === "image/png" ? "png" : "jpg"}`,
+					mimeType: img.mimeType,
+					data: img.data,
+				}));
+				const res = await api.putDraft(sessionId, {
+					text,
+					images: imagesPayload,
+					expectedRevision: draftRevisionRef.current,
+				});
+				draftRevisionRef.current = res.revision;
+			} catch {
 				try {
-					const imagesPayload: DraftImage[] = imagesRef.current.map((img, i) => ({
-						name: `image-${i + 1}.${img.mimeType === "image/png" ? "png" : "jpg"}`,
-						mimeType: img.mimeType,
-						data: img.data,
-					}));
-					const res = await api.putDraft(sessionId, {
-						text: draft,
-						images: imagesPayload,
-						expectedRevision: draftRevisionRef.current,
-					});
-					draftRevisionRef.current = res.revision;
+					const d = await api.getDraft(sessionId);
+					draftRevisionRef.current = d.revision;
 				} catch {
-					try {
-						const d = await api.getDraft(sessionId);
-						draftRevisionRef.current = d.revision;
-					} catch {
-						// fail-open
-					}
-				} finally {
-					draftSyncPendingRef.current = false;
+					// fail-open
 				}
-			})();
+			} finally {
+				draftSyncPendingRef.current = false;
+				// If the draft changed while this PUT was in flight, reschedule a
+				// fresh PUT for the newest draft. Checked here — after the await —
+				// not inside the try block — so only one PUT is in flight. If the
+				// session switched in the meantime, do not write the NEW session's
+				// draft to the OLD session.
+				if (sessionIdRef.current !== sessionId) return;
+				if (draftRef.current !== text || imagesRef.current !== imgs) {
+					if (serverPutRetryRef.current !== null) clearTimeout(serverPutRetryRef.current);
+					serverPutRetryRef.current = setTimeout(() => {
+						serverPutRetryRef.current = null;
+						const latest = draftRef.current;
+						const latestImages = imagesRef.current;
+						if (latest.trim().length === 0 && latestImages.length === 0) return;
+						void putServerDraft(latest, latestImages);
+					}, 400);
+				}
+			}
+		};
+		const id = setTimeout(() => {
+			void putServerDraft(snapshot, snapshotImages);
 		}, 400);
-		return () => clearTimeout(id);
+		return () => {
+			clearTimeout(id);
+			if (serverPutRetryRef.current !== null) {
+				clearTimeout(serverPutRetryRef.current);
+				serverPutRetryRef.current = null;
+			}
+		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [draft, images, sessionId, autoSaveEnabled]);
 

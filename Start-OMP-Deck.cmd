@@ -55,9 +55,22 @@ call :seed_sub "%AGENT%" ".\.deck-dev\agent" "agent"
 if errorlevel 1 exit /b 1
 
 rem A stale .env from an older seed still means prod secrets ride along —
-rem warn rather than silently pass. Fresh seeds exclude .env at copy time.
+rem scrub sensitive keys in place like the .sh does. Fresh seeds exclude .env*
+rem at copy time, so a file present here is always stale.
 if exist ".\.deck-dev\data\.env" (
-  echo   warning: .\.deck-dev\data\.env contains prod-side values - blank sensitive keys or delete it.
+  echo   warning: .\.deck-dev\data\.env contains prod-side values - scrubbing sensitive keys ...
+  powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $p='.\.deck-dev\data\.env'; $re='^(ANTHROPIC_API_KEY|OPENAI_API_KEY|OPENROUTER_API_KEY|GROQ_API_KEY|GOOGLE_API_KEY|GEMINI_API_KEY|GEMINI_MODEL|XAI_API_KEY|TELEGRAM_BOT_TOKEN|TELEGRAM_ALLOWED_USERS)\s*='; $out=@(); foreach($ln in Get-Content $p){ $t=$ln.Trim(); if($t -match $re){ $k=$ln.Split('=')[0].Trim(); $out+=($k+'='+chr(34)*2) } else { $out+=$ln } }; [System.IO.File]::WriteAllLines($p,$out)"
+  if errorlevel 1 (
+    echo   ERROR: PowerShell scrub failed - deleting .\.deck-dev\data\.env to drop prod secrets.
+    del /f /q ".\.deck-dev\data\.env" >NUL 2>&1
+    if exist ".\.deck-dev\data\.env" (
+      echo   WARNING: could not delete .\.deck-dev\data\.env - remove it manually; it holds prod secrets.
+    ) else (
+      echo   removed stale .\.deck-dev\data\.env (prod secrets dropped). Recreate it from prod only via the launcher seed flow.
+    )
+  ) else (
+    echo   scrubbed sensitive keys from .\.deck-dev\data\.env
+  )
 )
 
 rem If dev certs exist, Vite switches to HTTPS — the plain http URL breaks.
@@ -148,7 +161,7 @@ goto seed_done
 :seed_check_src
 if not exist "%~1" goto seed_missing
 echo   %~3: seeding %~2 from "%~1" ...
-robocopy "%~1" "%~2" /E /COPY:DAT /DCOPY:T /R:0 /W:0 /XF .env >NUL
+robocopy "%~1" "%~2" /E /COPY:DAT /DCOPY:T /R:0 /W:0 /XF .env* >NUL
 if %errorlevel% geq 8 goto seed_fail
 echo   %~3: done
 goto seed_done

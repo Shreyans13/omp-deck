@@ -2,7 +2,10 @@
 #
 # omp-deck — development image (separate from the production Dockerfile).
 #
-# Whole repo is bind-mounted at runtime (.:/app), never baked into the image.
+# Surgical mounts at runtime (see docker-compose.dev.yml): root manifests
+# (package.json, bun.lock, tsconfig.base.json), source trees (packages, apps),
+# host-installed node_modules, ./.deck-dev/{kb,data,agent} (seeded copies), and
+# ./workspace — never the whole repo root, never baked into the image.
 # Runtime node_modules come from the mounted tree — install them host-side
 # (`bun install`) before `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.
 # No dist is built — Vite serves the web half at runtime.

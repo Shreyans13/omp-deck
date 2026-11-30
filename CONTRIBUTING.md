@@ -34,8 +34,11 @@ committed) for any `OMP_DECK_*` overrides — never commit `.env`.
 ## Dev loop
 
 The dev service runs **only in a docker stack** — never host-side. The
-repo is bind-mounted into `/app` with host-installed node_modules
-(`bun install`), so host edits land live. Update commands run **host-side**,
+dev stack mounts surgical source paths into the container (`apps/`,
+`packages/`, root manifests, host-installed `node_modules/` — no repo root,
+no `.git`, no root `.env`) plus the dev-only `./.deck-dev/{kb,data,agent}`
+copies and the shared `./workspace` (host-installed node_modules, `bun install`),
+so host edits land live. Update commands run **host-side**,
 writes land on the host tree:
 
 ```sh
@@ -46,14 +49,14 @@ bash Start-OMP-Deck.sh
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-Open <http://127.0.0.1:5174> (server on `:8789`; loopback-only — no HTTPS). The stack is isolated from production: own project
+Open <http://127.0.0.1:5174> (server on `:8789`; loopback-only — plain HTTP by default, HTTPS when dev certs exist under `apps/web/ssl/`, in which case Vite serves HTTPS). The stack is isolated from production: own project
 (`omp-deck-dev`), own image (`omp-deck-dev:latest`), ports `8789`/`5174`,
 dev copies under `./.deck-dev/` (`kb`, `data`, `agent` — never the prod
 `./kb`, `./data`, or `./agent`), shared workspace `./workspace` (same tree — see below).
-No HTTPS, no host networking, no named shadow volumes.
+No host networking, no named shadow volumes.
 
 ```sh
-# host-side — the repo is bind-mounted, so installs/adds land on the host tree
+# host-side — the sources are mounted, so installs/adds land on the host tree
 bun install
 bun add <pkg>
 

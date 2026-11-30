@@ -92,14 +92,14 @@ docker compose up -d --build
 
 The compose file binds `127.0.0.1:8788` (server) and `127.0.0.1:5173` (web) on the host and bind-mounts `./kb`, `./data`, `./agent`, and `./workspace` — never named volumes. Override the host paths via `.env` (gitignored; see `.env.example` — compose-level vars such as `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_AGENT_HOST` / `OMP_DECK_WORKSPACE`). Sit Tailscale on top of the host port — same recipe as above.
 
-**Auth state**: the bind-mounted `./agent` directory is critical. Without it, every container restart starts from a blank `~/.omp/agent` and you'll be asked to re-authenticate.
+**Auth state**: the bind-mounted `./agent` directory is NOT what carries the SDK's sessions or auth — it's a docker-side hold passed as `OMP_AGENT_DIR`, consumed only by the persisted-session count in the onboarding probe. The SDK resolves its own dir (`~/.omp/agent` in the container, or `PI_CODING_AGENT_DIR`) and that path is **ephemeral per container recreation** — restarting the container never re-prompts for auth, and the mount never carries SDK sessions/auth. Do not expect `./agent` to re-authenticate you; it's a probe-side hold, not an auth state.
 
 ## Production knobs worth setting
 
 ```sh
 OMP_DECK_DB_PATH=/var/lib/omp-deck/deck.db    # outside the container fs
 OMP_DECK_DATA_DIR=/var/lib/omp-deck           # managed .env + audit + bridge db
-OMP_AGENT_DIR=/var/lib/omp/agent              # SDK session + auth
+OMP_AGENT_DIR=/var/lib/omp/agent              # onboarding-probe hold only — NOT SDK sessions/auth (the SDK stays under ~/.omp/agent or PI_CODING_AGENT_DIR, ephemeral)
 OMP_DECK_DEFAULT_CWD=/workspace               # mount your code here
 LOG_LEVEL=warn                                # quieter in steady state
 ```

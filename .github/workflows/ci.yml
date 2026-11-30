@@ -67,7 +67,7 @@ jobs:
       - name: boot + /api/health
         run: |
           set -euo pipefail
-          docker run -d --name omp-deck-ci -p 127.0.0.1:8788:8788 omp-deck:ci
+          docker run -d --name omp-deck-ci -p 127.0.0.1:8788:8788 -p 127.0.0.1:5173:5173 omp-deck:ci
           # Wait up to ~30s for the server to bind. Crash-loop containers
           # exit before then; we surface logs either way.
           for i in $(seq 1 30); do

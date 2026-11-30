@@ -129,9 +129,10 @@ export interface QueuedPrompt {
 	id: string;
 	text: string;
 	images?: ImageBlock[];
-	/** "followUp" (run after current turn) vs "steer" (interrupt). Today every
-	 *  composer-driven prompt uses "followUp"; "steer" is reserved for a
-	 *  future affordance. */
+	/** "followUp" (run after current turn) vs "steer" (interrupt the current
+	 *  turn). The composer sends "steer" when Alt+Enter is pressed while the
+	 *  agent is streaming; plain sends use "followUp" (and the reducer
+	 *  handles both). */
 	behavior: "followUp" | "steer";
 	/** Bridge clock at enqueue. Used purely for chronological display. */
 	queuedAt: number;
