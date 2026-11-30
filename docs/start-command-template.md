@@ -16,8 +16,7 @@ description: Summarize the active workspace and surface anything in-flight
 
 Summarize the current workspace's state for me. Cover:
 
-- Active kanban tasks (read via `curl http://127.0.0.1:8788/api/tasks`,
-  filtering by `stateId === "s_active"` for the current `cwd`). Show their
+- Active kanban tasks (read via `curl http://127.0.0.1:8788/api/tasks` — or `http://127.0.0.1:8789/api/tasks` in the dev container — filtering by `stateId === "s_active"` for the current `cwd`). Show their
   T-ids and titles.
 - Recent git activity — last 5 commits (`git log -5 --oneline`) and any
   uncommitted changes (`git status --short`).
@@ -42,17 +41,13 @@ people use:
 In the deck: **Settings → Env → `OMP_DECK_AUTO_START`**, replace with `/start`,
 Save. Hot-applied — no restart needed.
 
-Or via env:
+Or via the managed `.env` — the env var is read by the deck process at
+startup, so restart after writing it (the Settings → Env UI writes the same
+file and hot-applies the change without a restart):
 
 ```sh
-OMP_DECK_AUTO_START=/start bun run dev
-```
-
-Or write to the managed `.env`:
-
-```sh
-# ~/.config/omp-deck/.env  (Linux/macOS)
-# %LOCALAPPDATA%\omp-deck\.env  (Windows)
+# dev container: echo 'OMP_DECK_AUTO_START=/start' >> ./.deck-dev/data/.env
+# prod: ./data/.env (compose default; override OMP_DECK_DATA for the host path; npm flow ~/.omp-deck/.env)
 OMP_DECK_AUTO_START=/start
 ```
 
@@ -86,7 +81,9 @@ See the omp SDK's slash-command docs for the full templating reference.
 Set the env var to empty, `0`, or `false`. All three disable it.
 
 ```sh
-OMP_DECK_AUTO_START= bun run dev
+# disable auto-start (empty value) — edit ./.deck-dev/data/.env (dev) or
+# ./data/.env (prod) and restart the stack (bash Start-OMP-Deck.sh stop/start in dev;
+# docker compose up -d --build in prod)
 ```
 
 The Settings UI shows the value as `unset` when empty.

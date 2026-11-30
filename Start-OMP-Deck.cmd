@@ -1,16 +1,147 @@
 @echo off
-setlocal
+rem Convenience launcher for the omp-deck dev stack on Windows — sibling of
+rem Start-OMP-Deck.sh (macOS/Linux). Same behavior: start the dev stack
+rem (docker), open the deck in the browser, or manage the stack.
+rem
+rem The dev service runs ONLY in the docker stack — this never starts
+rem anything on the host. There is no host-side dev mode.
+setlocal enabledelayedexpansion
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\start-deck.ps1"
-set EXIT_CODE=%ERRORLEVEL%
+cd /d "%~dp0"
 
-if not "%EXIT_CODE%"=="0" (
+set "DECK_URL=http://127.0.0.1:5174"
+set "COMPOSE=docker compose -f docker-compose.yml -f docker-compose.dev.yml"
+
+set "RESEED=0"
+if /I "%~1"=="--reseed" set "RESEED=1"
+if /I "%~1"=="--seed" set "RESEED=1"
+if /I "%~2"=="--reseed" set "RESEED=1"
+if /I "%~2"=="--seed" set "RESEED=1"
+if /I "%~3"=="--reseed" set "RESEED=1"
+if /I "%~3"=="--seed" set "RESEED=1"
+
+set "CMD=start"
+if "%~1"=="--reseed" goto cmd_default
+if "%~1"=="--seed" goto cmd_default
+if not "%~1"=="" set "CMD=%~1"
+:cmd_default
+
+if /I "%CMD%"=="stop" goto stop
+if /I "%CMD%"=="status" goto status
+if /I "%CMD%"=="logs" goto logs
+if /I "%CMD%"=="foreground" goto foreground
+if /I "%CMD%"=="start" goto start
+goto usage
+
+:start
+rem Seed ./.deck-dev copies from prod subtrees (once — never overwrite).
+if not defined OMP_DECK_KB_HOST set "KB=.\kb" else set "KB=%OMP_DECK_KB_HOST%"
+if not defined OMP_DECK_DATA set "DATA=.\data" else set "DATA=%OMP_DECK_DATA%"
+if not defined OMP_DECK_AGENT_HOST set "AGENT=.\agent" else set "AGENT=%OMP_DECK_AGENT_HOST%"
+
+if not exist ".\.deck-dev" mkdir ".\.deck-dev"
+
+echo.
+echo Seeding ./.deck-dev copies from prod subtrees (once)...
+call :seed_sub "%KB%" ".\.deck-dev\kb" "kb"
+if errorlevel 1 exit /b 1
+call :seed_sub "%DATA%" ".\.deck-dev\data" "data"
+if errorlevel 1 exit /b 1
+call :seed_sub "%AGENT%" ".\.deck-dev\agent" "agent"
+if errorlevel 1 exit /b 1
+
+%COMPOSE% up -d --build
+if errorlevel 1 (
   echo.
-  echo omp-deck failed to start. Check the output above and the .logs folder.
+  echo omp-deck failed to start. Check the output above.
   pause
-  exit /b %EXIT_CODE%
+  exit /b 1
 )
 
 echo.
-echo omp-deck is running. You can close this window.
+echo omp-deck dev stack started.
+echo   Web:  %DECK_URL% (dev server on 127.0.0.1:8789)
+echo   Logs: %COMPOSE% logs -f omp-deck
+
+timeout /t 4 /nobreak >NUL
+start "" "%DECK_URL%"
 pause
+exit /b 0
+
+:stop
+%COMPOSE% down
+if errorlevel 1 (
+  echo.
+  echo omp-deck failed to stop. Check the output above.
+  pause
+  exit /b 1
+)
+echo omp-deck dev stack stopped
+pause
+exit /b 0
+
+:status
+%COMPOSE% ps
+pause
+exit /b 0
+
+:logs
+%COMPOSE% logs -f omp-deck
+exit /b 0
+
+:foreground
+rem Foreground dev loop: Ctrl+C stops the stack.
+%COMPOSE% up --build
+exit /b 0
+
+:usage
+echo.
+echo Usage: Start-OMP-Deck.cmd [start^|stop^|status^|logs^|foreground] [--reseed]
+echo.
+echo   start      seed ./.deck-dev copies (once) + start the dev stack, detached (default)
+echo   stop       stop and remove the stack (compose down)
+echo   status     show stack status (compose ps)
+echo   logs       stream the dev container logs
+echo   foreground run the dev stack in the foreground (Ctrl+C stops)
+echo.
+echo Flags:
+echo   --reseed   force re-seeding of ./.deck-dev/kb, data, agent from prod subtrees
+echo.
+echo Prod defaults (env-overridable):
+echo   OMP_DECK_KB_HOST    default .\kb
+echo   OMP_DECK_DATA      default .\data
+echo   OMP_DECK_AGENT_HOST default .\agent
+echo.
+echo The dev service runs only in the docker stack; the launcher starts nothing on
+echo the host. Web: http://127.0.0.1:5174 (dev server on 127.0.0.1:8789).
+pause
+exit /b 1
+
+rem Args: %1 = source prod subtree, %2 = destination, %3 = name.
+:seed_sub
+if "%RESEED%"=="1" goto seed_reseeding
+if exist "%~2" goto seed_skip
+goto seed_check_src
+:seed_reseeding
+if not exist "%~2" goto seed_check_src
+echo   %~3: removing existing copy (--reseed)...
+rmdir /s /q "%~2"
+goto seed_check_src
+:seed_skip
+echo   %~3 already seeded in .deck-dev - skipping (use --reseed to replace)
+goto seed_done
+:seed_check_src
+if not exist "%~1" goto seed_missing
+echo   %~3: seeding %~2 from "%~1" ...
+robocopy "%~1" "%~2" /E /COPY:DAT /DCOPY:T /R:0 /W:0 >NUL
+if %errorlevel% geq 8 goto seed_fail
+echo   %~3: done
+goto seed_done
+:seed_missing
+echo   %~3: no prod source at "%~1" - skipping
+goto seed_done
+:seed_fail
+echo ERROR: failed to copy %~3 from "%~1"
+exit /b 1
+:seed_done
+goto :eof

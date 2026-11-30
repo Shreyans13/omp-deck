@@ -7,7 +7,7 @@ All notable changes to omp-deck. The format is loosely based on
 
 ### Added
 
-- **Dev-in-container stack** (`Dockerfile.dev` + `docker-compose.dev.yml`): bind-mounted sources with Vite HMR and `bun --hot`, isolated from the production stack — separate project (`omp-deck-dev`), separate image, ports 8889/5273, own data/agent dirs, prod untouched.
+- **Dev-in-container stack** (`Dockerfile.dev` + `docker-compose.dev.yml`): bind-mounted sources with Vite HMR and `bun --hot`, isolated from the production stack — separate project (`omp-deck-dev`), separate image, ports 8789/5174, own data/agent dirs, prod untouched.
 
 ## [0.6.1] — 2026-05-29 — In-app update notification
 

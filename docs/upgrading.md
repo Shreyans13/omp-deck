@@ -38,18 +38,19 @@ npm list -g omp-deck
 curl http://127.0.0.1:8788/api/health
 ```
 
-### If you installed from source
+### If you installed from source (dev container)
 
 ```sh
 cd /path/to/your/omp-deck/checkout
 git fetch origin
 git checkout v0.6.0   # or the version you're targeting
-bun install
-# stop the running deck, then:
-bun run dev
+bash Start-OMP-Deck.sh   # rebuild + restart the dev container; ./.deck-dev copies persist
+# workspace lockfile/manifest changes apply via the rebuild; the bind mount
+# already carries the new sources
 ```
 
-The `bun install` step is important after pulling — workspace lockfile changes won't apply without it. If you're skipping a major version, also run a `bun run --filter '@omp-deck/*' typecheck` once to catch any local divergence before booting.
+If you're skipping a major version, also run a typecheck once inside the
+container (`docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun run typecheck`) to catch any local divergence before booting.
 
 ### If you used Docker
 
@@ -77,8 +78,8 @@ Released 2026-05-29. See [CHANGELOG.md](../CHANGELOG.md#060--2026-05-29--first-r
 
 Nothing required. But if you want to:
 
-- **Try the new onboarding wizard yourself** (after settling silently), navigate manually to `http://127.0.0.1:8788/onboarding`. The "Skip setup" link in the top right exits without changes.
-- **Get the wizard back for a real first-run test**, delete `<dataDir>/onboarding.json` (default location: `~/.omp-deck/onboarding.json` on macOS/Linux, `%LOCALAPPDATA%\omp-deck\onboarding.json` on Windows) AND make sure your seed welcome task (T-1) is still in backlog AND you have zero persisted sessions. Then refresh.
+- **Try the new onboarding wizard yourself** (after settling silently), navigate manually to the web UI (`http://127.0.0.1:5173/onboarding` in the compose deployment; `http://127.0.0.1:8788/onboarding` in the npm flow). The "Skip setup" link in the top right exits without changes.
+- **Get the wizard back for a real first-run test**, delete `<dataDir>/onboarding.json` (default location: `./data/onboarding.json` for the compose deployment — see override `OMP_DECK_DATA` — or `~/.omp-deck/onboarding.json` on macOS/Linux, `%LOCALAPPDATA%\omp-deck\onboarding.json` on Windows in the npm flow) AND make sure your seed welcome task (T-1) is still in backlog AND you have zero persisted sessions. Then refresh.
 
 #### What did NOT change
 
@@ -104,9 +105,9 @@ If a new version breaks something for you, downgrade to the previous one and fil
 # npm install
 npm install -g omp-deck@0.5.0
 
-# from source
+# from source (dev container)
 git checkout v0.5.0
-bun install
+bash Start-OMP-Deck.sh   # rebuild + restart the dev container
 ```
 
 **SQLite migrations are forward-only.** Rolling back the package doesn't roll back the schema. In practice this hasn't caused user-visible problems because every migration we ship is additive (adding columns or tables, never removing or renaming), so an older deck just ignores the newer fields. If you're worried, snapshot `<dataDir>/deck.db` before upgrading.

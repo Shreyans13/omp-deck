@@ -3,7 +3,7 @@
 ## High level
 
 ```
-Browser tabs (Vite dev :5173 · Bun prod :8788)
+Browser tabs (prod: Bun server :8788 + Vite :5173 · dev container: server :8789 + Vite :5174)
    │  WS frames (subscribe / prompt / abort) + REST control plane
    ▼
 Bun server  (apps/server)
@@ -17,7 +17,7 @@ Bun server  (apps/server)
    ├─ MarketplaceService (lazy SDK MarketplaceManager wrapper)
    ├─ BridgeSupervisor (telegram and future messaging bridges)
    ├─ Routines runner (croner)
-   └─ Static file serving for the built web bundle
+   └─ Static file serving for the built web bundle (only when OMP_DECK_WEB_DIST resolves — Vite owns the web half)
 ```
 
 ```
@@ -145,11 +145,15 @@ Chat is fully store-driven because it needs cross-session state.
 
 ## Build outputs
 
-- `apps/web/dist/` — production static bundle. Served by the deck server
-  when `OMP_DECK_WEB_DIST` resolves to it (auto-detected).
-- `apps/server/dist/` — bundled server (`bun build --target=bun`). Dev
-  mode (`bun run dev` with `bun --hot`) is the supported workflow during
-  iteration; production deployments run the bundle via `bun start`.
+- `apps/web/dist/` — static bundle, served by the deck server only when
+  `OMP_DECK_WEB_DIST` resolves to it. The shipped prod and dev containers
+  serve no dist: Vite owns the web half (prod `5173`, dev `5174`), so the
+  containers set `OMP_DECK_WEB_DIST=""` and the server falls back to its
+  landing stub.
+- `apps/server/dist/` — bundled server (`bun build --target=bun`). Not used
+  by the shipped containers: prod runs `bun run serve` (server + Vite) and
+  dev runs `bun run dev` (`bun --hot` + Vite HMR, bind-mounted repo). They
+  are the supported workflows; no dist is built or baked into the image.
 
 ## Where omp lives
 

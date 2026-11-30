@@ -138,7 +138,7 @@ Pick ONE path:
 - File: `apps/server/src/templates/<slug>.yaml`
 - Loaded at server boot, available to all installs
 - Required when the routine is part of the product itself (daily-briefing, observer-daily, etc)
-- Server must restart to pick up template changes: `powershell -File scripts/start-deck-server.ps1`
+- Server must restart to pick up template changes: `docker compose restart` (prod) or `docker compose -f docker-compose.yml -f docker-compose.dev.yml restart` (dev, via the `Start-OMP-Deck.sh` launcher path).
 
 ### B. User routine (lives in this user's DB)
 - POST `http://127.0.0.1:8788/api/routines` with `{name, description, specYaml}`

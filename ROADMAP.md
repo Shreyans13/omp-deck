@@ -27,7 +27,7 @@ Followed by: item 1.3+ (whatever the human picks after merge).
 
 ## Next Up — the very next thing
 
-**Item 1.2 — PR #4 (merged 2026-11-28).** `feat/dev-in-container` → `main`, commit `1fd7859` + fix commit `682f97a`. The functional core shipped: separate `Dockerfile.dev` + `docker-compose.dev.yml`, host ports 8889 (server) / 5273 (Vite), dedicated dev data dir `./.deck-dev` (own agent volume, sibling of prod data), `name: omp-deck-dev` / `image: omp-deck-dev:latest`, production stack untouched. 5 inline findings + overall review were all landed in fix commit `682f97a`.
+**Item 1.2 — PR #4 (merged 2026-11-28).** `feat/dev-in-container` → `main`, commit `1fd7859` + fix commit `682f97a`. The functional core shipped: separate `Dockerfile.dev` + `docker-compose.dev.yml`, loopback ports 8789 (server) / 5174 (Vite), dedicated dev data dir `./.deck-dev` (own agent dir, sibling of prod data), `name: omp-deck-dev` / `image: omp-deck-dev:latest`, production stack untouched. 5 inline findings + overall review were all landed in fix commit `682f97a`.
 
 **Merge status:** merged 2026-11-28; see the review doc at `docs/plans/dev-in-container-review.md` for the full verification log. Follow-up docs (stale prod-stack plan files removed, plan status/count fixed, ROADMAP Next Up updated) shipped in the PR.
 

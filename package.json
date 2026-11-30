@@ -40,6 +40,7 @@
     "desktop:dev": "./scripts/detect-server-port.sh | xargs -I{} sh -c 'export OMP_DECK_PORT=\"{}\"; bun run --filter \"@omp-deck/desktop\" tauri:dev'",
     "desktop:build": "bun run --filter '@omp-deck/desktop' tauri:build",
     "start": "bun run --filter '@omp-deck/server' start",
+    "serve": "bun run --filter '@omp-deck/server' --filter '@omp-deck/web' start",
     "typecheck": "bun run --filter='@omp-deck/*' typecheck",
     "clean": "rm -rf apps/*/dist apps/*/node_modules apps/bridges/*/node_modules packages/*/node_modules node_modules",
     "prepack": "node scripts/prepack.mjs",
