@@ -57,6 +57,8 @@ export interface CreateSessionResponse {
 	sessionId: string;
 	sessionFile?: string;
 	cwd: string;
+	/** Non-fatal note about where the session will run (e.g. a primary-checkout warning). */
+	warning?: string;
 }
 
 export interface ListSessionsQuery {
@@ -70,6 +72,25 @@ export interface ListSessionsResponse {
 export interface ListWorkspacesResponse {
 	workspaces: WorkspaceEntry[];
 	defaultCwd: string;
+}
+
+export interface WorktreeEntry {
+	/** Absolute path of the worktree (the primary checkout is the repo root). */
+	path: string;
+	/** Short branch name, or null when the worktree is detached/bare. */
+	branch: string | null;
+	/** HEAD sha of the worktree, or null when unavailable. */
+	head: string | null;
+	/** True for the primary checkout (the first entry in `git worktree list`). */
+	isPrimary: boolean;
+	/** Short label for picker display, e.g. "main" or "livetail-blob". */
+	label: string;
+}
+
+export interface ListWorktreesResponse {
+	/** Absolute path of the primary checkout, or null when cwd is not in a git repo. */
+	root: string | null;
+	worktrees: WorktreeEntry[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -5,6 +5,11 @@ import type { SessionSummary } from "@omp-deck/protocol";
 import { selectActiveSession, useStore } from "@/lib/store";
 import { cn, shortPath } from "@/lib/utils";
 
+function samePath(a: string, b: string): boolean {
+	const strip = (x: string) => x.trim().replace(/[\/]+$/, "");
+	return !!strip(a) && strip(a) === strip(b);
+}
+
 /**
  * Rendered as the chat main pane when there is no active session selected.
  * Replaces the previous "Pick a session from the sidebar" dead-end with a
@@ -20,20 +25,36 @@ export function SessionPicker() {
 	const createSession = useStore((s) => s.createSession);
 	const selectSession = useStore((s) => s.selectSession);
 	const refreshSessions = useStore((s) => s.refreshSessions);
+	const worktrees = useStore((s) => s.worktrees);
+	const worktreeRoot = useStore((s) => s.worktreeRoot);
+	const refreshWorktrees = useStore((s) => s.refreshWorktrees);
+	const lastCreateWarning = useStore((s) => s.lastCreateWarning);
 
 	const [selectedCwd, setSelectedCwd] = useState<string>("");
+	const [selectedWorktree, setSelectedWorktree] = useState<string>("");
 	const [busy, setBusy] = useState(false);
-	const cwdInUse = selectedCwd || defaultCwd;
+	const cwdInUse = selectedWorktree || selectedCwd || defaultCwd;
+	const inPrimaryCheckout =
+		!!worktreeRoot && worktrees.length > 1 && samePath(cwdInUse, worktreeRoot);
+	const filterCwd = selectedWorktree || selectedCwd;
+
+	useEffect(() => {
+		void refreshWorktrees(selectedCwd || undefined);
+		setSelectedWorktree("");
+	}, [selectedCwd, refreshWorktrees]);
 
 	const recent = useMemo(() => {
-		const live = Object.values(sessionsById);
+		const live = Object.values(sessionsById).filter(
+			(s) => !filterCwd || samePath(s.cwd, filterCwd),
+		);
 		// Persisted rows, freshest first, that aren't already loaded in memory.
 		const persisted = sessions
 			.filter((s) => !sessionsById[s.id])
+			.filter((s) => !filterCwd || samePath(s.cwd, filterCwd))
 			.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt))
 			.slice(0, 6);
 		return { live, persisted };
-	}, [sessions, sessionsById]);
+	}, [sessions, sessionsById, filterCwd]);
 
 	async function startFresh(): Promise<void> {
 		setBusy(true);
@@ -80,6 +101,7 @@ export function SessionPicker() {
 						onChange={(e) => {
 							setSelectedCwd(e.target.value);
 							void refreshSessions(e.target.value || undefined);
+							void refreshWorktrees(e.target.value || undefined);
 						}}
 						className="field h-8 w-full px-2 font-mono text-xs"
 					>
@@ -92,6 +114,35 @@ export function SessionPicker() {
 								</option>
 							))}
 					</select>
+					{worktrees.length > 1 ? (
+						<>
+							<div className="meta mt-2">Worktree</div>
+							<select
+								value={selectedWorktree}
+								onChange={(e) => {
+									setSelectedWorktree(e.target.value);
+									void refreshSessions(e.target.value || undefined);
+								}}
+								className="field h-7 w-full px-2 font-mono text-xs"
+								aria-label="Worktree"
+							>
+								<option value="">(primary checkout)</option>
+								{worktrees
+									.filter((w) => !w.isPrimary)
+									.map((w) => (
+										<option key={w.path} value={w.path}>
+											{w.label}
+											{w.branch ? ` · ${w.branch}` : ""}
+										</option>
+									))}
+							</select>
+							{inPrimaryCheckout ? (
+								<div className="mt-2 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-2xs text-warning" role="status">
+									Session would start in the primary checkout — dev work belongs in a worktree.
+								</div>
+							) : null}
+						</>
+					) : null}
 					<div className="mt-2 truncate font-mono text-2xs text-ink-3" title={cwdInUse}>
 						{shortPath(cwdInUse, 80)}
 					</div>
@@ -104,6 +155,11 @@ export function SessionPicker() {
 						<Plus className="h-4 w-4" />
 						New session
 					</button>
+					{lastCreateWarning ? (
+						<div className="mt-2 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 font-mono text-2xs text-warning" role="status">
+							{lastCreateWarning}
+						</div>
+					) : null}
 				</div>
 
 				{/* Live sessions in this server process — usually empty on a fresh load. */}

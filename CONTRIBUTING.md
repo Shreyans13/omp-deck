@@ -93,6 +93,18 @@ shares the app's exact production image (same user, same bun, same install
 semantics) with only the dev entrypoint and dev-only env vars swapped in.
 One checkout, one loop.
 
+## Worktree-first development
+
+All development happens in a git worktree, not the primary checkout.
+
+- Main should stay clean. Create worktrees with `git worktree add .wt/<name> -b <branch>` and work in them.
+- The primary checkout remains the prod / pristine reference; the deck warns when a session would start there.
+- `.wt/` is where worktrees live in this repo and is gitignored (`.wt/*`).
+
+The deck surfaces this in the UI: the workspace picker shows a worktree filter (Sidebar and the session picker) and warns when the chosen location is the primary checkout of a repo with more than one worktree. `POST /sessions` also returns a non-fatal `warning` field in the response when a fresh session would start there.
+
+See `.wt/plan-dev-isolation.md` for the phased isolation plan (worktree-first adoption, hooks, GitHub rulesets).
+
 ## Code quality
 
 - In-container: `docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun run typecheck` must pass before opening a PR.

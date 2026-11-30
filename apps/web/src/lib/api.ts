@@ -6,6 +6,7 @@ import type {
 	ListSessionsResponse,
 	ListSlashCommandsResponse,
 	ListWorkspacesResponse,
+	ListWorktreesResponse,
 	ModelRef,
 } from "@omp-deck/protocol";
 
@@ -47,6 +48,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
 	listWorkspaces(): Promise<ListWorkspacesResponse> {
 		return request<ListWorkspacesResponse>("/workspaces");
+	},
+	listWorktrees(cwd?: string): Promise<ListWorktreesResponse> {
+		const q = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";
+		return request<ListWorktreesResponse>(`/worktrees${q}`);
 	},
 	listSessions(cwd?: string): Promise<ListSessionsResponse> {
 		const q = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";

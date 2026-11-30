@@ -106,7 +106,8 @@ log level, and in-container bind host are hardcoded in `docker-compose.yml`
 (`8788`/`5173`, `info`, `0.0.0.0` in-container); host publish stays loopback-only.
 
 **Development** — the dev service runs **only in a docker stack**, never on
-the host bare. Surgical source mounts (`apps/`, `packages/`, root manifests, host-installed `node_modules/` — no repo root, no `.git`, no root `.env`) land the host tree, so host edits land live with bun --hot + Vite HMR while the environment stays exactly what production runs:
+the host bare. All development happens in a git worktree, never the primary
+checkout (see [CONTRIBUTING.md → Worktree-first development](./CONTRIBUTING.md#worktree-first-development)). Surgical source mounts (`apps/`, `packages/`, root manifests, host-installed `node_modules/` — no repo root, no `.git`, no root `.env`) land the host tree, so host edits land live with bun --hot + Vite HMR while the environment stays exactly what production runs:
 
 ```sh
 bash Start-OMP-Deck.sh    # Windows: double-click Start-OMP-Deck.cmd
