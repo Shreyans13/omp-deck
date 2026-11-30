@@ -5,11 +5,13 @@ import type {
 	ExtUiDialogResponse,
 	ListSessionsResponse,
 	ListWorkspacesResponse,
+	ListWorktreesResponse,
 	NotificationLevel,
 	PendingPlanApprovalWire,
 	PlanModeContextWire,
 	SessionSummary,
 	ServerFrame,
+	WorktreeEntry,
 	WorkspaceEntry,
 } from "@omp-deck/protocol";
 
@@ -71,6 +73,11 @@ interface StoreState {
 	workspaces: WorkspaceEntry[];
 	defaultCwd: string;
 	sessions: SessionSummary[];
+	/** Worktrees of the workspace currently selected by the caller (or the default workspace). */
+	worktrees: WorktreeEntry[];
+	worktreeRoot: string | null;
+	/** Server-provided note from the last session creation (primary-checkout guard). */
+	lastCreateWarning: string | null;
 
 	activeId?: string;
 	sessionsById: Record<string, SessionUi>;
@@ -158,6 +165,8 @@ interface StoreState {
 	connect(): void;
 	disconnect(): void;
 	refreshWorkspaces(): Promise<void>;
+	/** Fetch the worktrees of the repo containing `cwd` (defaults to the server default cwd). */
+	refreshWorktrees(cwd?: string): Promise<void>;
 	refreshSessions(cwd?: string): Promise<void>;
 	createSession(opts: { cwd: string; resumeFromPath?: string; external?: boolean }): Promise<string>;
 	selectSession(id: string): void;
@@ -220,6 +229,9 @@ export const useStore = create<StoreState>()(
 		workspaces: [],
 		defaultCwd: "",
 		sessions: [],
+		worktrees: [],
+		worktreeRoot: null,
+		lastCreateWarning: null,
 		sessionsById: {},
 		subscribed: new Set<string>(),
 		toolView: { allCollapsed: false, perCard: {} },
@@ -237,7 +249,7 @@ export const useStore = create<StoreState>()(
 
 		async bootstrap() {
 			get().connect();
-			await Promise.all([get().refreshWorkspaces(), get().refreshSessions()]);
+			await Promise.all([get().refreshWorkspaces(), get().refreshSessions(), get().refreshWorktrees()]);
 		},
 
 		connect() {
@@ -263,6 +275,15 @@ export const useStore = create<StoreState>()(
 			}
 		},
 
+		async refreshWorktrees(cwd?: string) {
+			try {
+				const resp: ListWorktreesResponse = await api.listWorktrees(cwd);
+				set({ worktrees: resp.worktrees, worktreeRoot: resp.root });
+			} catch (err) {
+				console.warn("listWorktrees failed", err);
+			}
+		},
+
 		async refreshSessions(cwd?: string) {
 			try {
 				const resp: ListSessionsResponse = await api.listSessions(cwd);
@@ -273,6 +294,7 @@ export const useStore = create<StoreState>()(
 		},
 
 		async createSession(opts) {
+			set({ lastCreateWarning: null });
 			const created = await api.createSession({
 				cwd: opts.cwd,
 				...(opts.resumeFromPath ? { resumeFromPath: opts.resumeFromPath } : {}),
@@ -282,6 +304,7 @@ export const useStore = create<StoreState>()(
 			get().ws?.send({ type: "subscribe", sessionId: created.sessionId });
 			get().subscribed.add(created.sessionId);
 			set({ activeId: created.sessionId });
+			if (created.warning) set({ lastCreateWarning: created.warning });
 			// Background-refresh sidebar to reflect the new entry.
 			void get().refreshSessions();
 			void get().refreshWorkspaces();

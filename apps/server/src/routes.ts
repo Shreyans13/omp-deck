@@ -5,9 +5,11 @@ import type {
 	ListModelsResponse,
 	ListSessionsResponse,
 	ListWorkspacesResponse,
+	ListWorktreesResponse,
 	RestartServerResponse,
 	WorkspaceEntry,
 } from "@omp-deck/protocol";
+import { isPrimaryCheckout, listWorktrees, primaryCheckoutWarning } from "./worktrees.ts";
 
 import type { Config } from "./config.ts";
 import { logger } from "./log.ts";
@@ -135,6 +137,12 @@ export function buildRouter(
 		return c.json(body);
 	});
 
+	app.get("/worktrees", async (c) => {
+		const cwd = c.req.query("cwd")?.trim() || config.defaultCwd;
+		const body: ListWorktreesResponse = listWorktrees(cwd);
+		return c.json(body);
+	});
+
 	app.get("/sessions", async (c) => {
 		const cwd = c.req.query("cwd");
 		try {
@@ -190,6 +198,17 @@ export function buildRouter(
 				sessionFile: handle.sessionFile,
 				cwd: handle.cwd,
 			};
+			// Soft guard (not a hard refusal): flag sessions starting in the primary
+			// checkout — dev work belongs in a worktree. Skip when the repo has no
+			// worktrees at all (nothing to run prod/dev separately from).
+			try {
+				const { root, worktrees } = listWorktrees(handle.cwd);
+				if (root && worktrees.length > 1 && isPrimaryCheckout(handle.cwd, root)) {
+					resp.warning = primaryCheckoutWarning(root);
+				}
+			} catch (err) {
+				log.warn(`worktree guard failed`, { err: String(err) });
+			}
 			return c.json(resp);
 		} catch (err) {
 			log.error(`createSession failed`, err);

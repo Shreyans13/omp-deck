@@ -1,7 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Archive, Plus, RefreshCw } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { cn, shortPath } from "@/lib/utils";
+
+function samePath(a: string, b: string): boolean {
+	const strip = (x: string) => x.trim().replace(/[\\/]+$/, "");
+	return !!strip(a) && strip(a) === strip(b);
+}
 
 export function Sidebar() {
 	const workspaces = useStore((s) => s.workspaces);
@@ -14,16 +19,29 @@ export function Sidebar() {
 	const createSession = useStore((s) => s.createSession);
 	const archiveSession = useStore((s) => s.archiveSession);
 	const selectSession = useStore((s) => s.selectSession);
+	const worktrees = useStore((s) => s.worktrees);
+	const worktreeRoot = useStore((s) => s.worktreeRoot);
+	const refreshWorktrees = useStore((s) => s.refreshWorktrees);
+	const lastCreateWarning = useStore((s) => s.lastCreateWarning);
 
 	const [selectedCwd, setSelectedCwd] = useState<string | "">("");
+	const [selectedWorktree, setSelectedWorktree] = useState<string>("");
 	const [creating, setCreating] = useState(false);
 
-	const cwdInUse = selectedCwd || defaultCwd;
+	const cwdInUse = selectedWorktree || selectedCwd || defaultCwd;
+	const inPrimaryCheckout =
+		!!worktreeRoot && worktrees.length > 1 && samePath(cwdInUse, worktreeRoot);
 
+	useEffect(() => {
+		void refreshWorktrees(selectedCwd || undefined);
+		setSelectedWorktree("");
+	}, [selectedCwd, refreshWorktrees]);
+
+	const filterCwd = selectedWorktree || selectedCwd;
 	const filtered = useMemo(() => {
-		if (!selectedCwd) return sessions;
-		return sessions.filter((s) => s.cwd === selectedCwd);
-	}, [sessions, selectedCwd]);
+		if (!filterCwd) return sessions;
+		return sessions.filter((s) => samePath(s.cwd, filterCwd));
+	}, [sessions, filterCwd]);
 
 	async function handleNew(): Promise<void> {
 		setCreating(true);
@@ -107,6 +125,34 @@ export function Sidebar() {
 						</option>
 					))}
 				</select>
+				{worktrees.length > 0 ? (
+					<>
+						<select
+							value={selectedWorktree}
+							onChange={(e) => {
+								setSelectedWorktree(e.target.value);
+								void refreshSessions(e.target.value || undefined);
+							}}
+							className="field h-7 w-full px-2 font-mono text-xs"
+							aria-label="Worktree"
+						>
+							<option value="">(primary checkout)</option>
+							{worktrees
+								.filter((w) => !w.isPrimary)
+								.map((w) => (
+									<option key={w.path} value={w.path}>
+										{w.label}
+										{w.branch ? ` · ${w.branch}` : ""}
+									</option>
+								))}
+						</select>
+						{inPrimaryCheckout ? (
+							<div className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-2xs text-warning" role="status">
+								Session would start in the primary checkout — dev work belongs in a worktree.
+							</div>
+						) : null}
+					</>
+				) : null}
 				<div className="truncate font-mono text-2xs text-ink-3" title={cwdInUse}>
 					{cwdInUse}
 				</div>
@@ -119,6 +165,11 @@ export function Sidebar() {
 					<Plus className="h-3.5 w-3.5" />
 					New session
 				</button>
+				{lastCreateWarning ? (
+					<div className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 font-mono text-2xs text-warning" role="status">
+						{lastCreateWarning}
+					</div>
+				) : null}
 			</div>
 
 			<div className="flex items-center justify-between px-3 pt-3 pb-1">
@@ -126,7 +177,7 @@ export function Sidebar() {
 				<button
 					type="button"
 					className="text-ink-3 hover:text-ink"
-					onClick={() => void refreshSessions(selectedCwd || undefined)}
+					onClick={() => void refreshSessions(filterCwd || undefined)}
 					aria-label="Refresh sessions"
 				>
 					<RefreshCw className="h-3 w-3" />
