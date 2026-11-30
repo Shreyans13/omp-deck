@@ -18,127 +18,85 @@ docs/              # Markdown documentation site
 
 Workspaces are wired through Bun's `workspaces` field in the root `package.json`.
 
+## Production (deploying)
+
+Prod is loopback-only, one command from the repo root:
+
+```sh
+docker compose up -d --build
+```
+
+Web on <http://127.0.0.1:5173> (Vite), API server on `127.0.0.1:8788` — both
+loopback-only. Host bind-mounts default to `./kb`, `./data`, `./agent`,
+`./workspace`. Copy `.env.example` → `.env` (gitignored; `.env.example` is
+committed) for any `OMP_DECK_*` overrides — never commit `.env`.
+
 ## Dev loop
 
-```sh
-bun install
-bun run dev          # spawns server (8788) + vite (5173) in parallel
-```
-
-If you want them in separate terminals:
-
-```sh
-bun run dev:server
-bun run dev:web
-```
-
-The telegram bridge only runs on demand (Settings → Messaging → Start, or `bun run dev:telegram`).
-
-## Developing without disrupting your daily-driver deck
-
-`bun --hot` re-evaluates `apps/server/src/index.ts` on every save and Vite
-hot-reloads `apps/web/src/**` in place. That's great for the inner loop but
-it also means a single working tree can't host a "production" deck you're
-using and a "dev" deck you're iterating on simultaneously — every edit
-bounces the deck you're chatting in.
-
-The fix is a parallel checkout via `git worktree`, env-isolated:
+The dev service runs **only in a docker stack** — never host-side. The
+dev stack mounts surgical source paths into the container (`apps/`,
+`packages/`, root manifests, host-installed `node_modules/` — no repo root,
+no `.git`, no root `.env`) plus the dev-only `./.deck-dev/{kb,data,agent}`
+copies and the shared `./workspace` (host-installed node_modules, `bun install`),
+so host edits land live. Update commands run **host-side**,
+writes land on the host tree:
 
 ```sh
-# from the existing checkout
-git worktree add ../omp-deck-dev -b dev/<feature>
-cd ../omp-deck-dev
-bun install
-cat > .env <<'EOF'
-OMP_DECK_PORT=8889
-OMP_DECK_WEB_PORT=5273
-OMP_DECK_DB_PATH=$PWD/apps/server/data/deck.dev.db
-OMP_DECK_DATA_DIR=$PWD/.deck-data
-EOF
-bun run dev      # dev deck lives at http://127.0.0.1:5273
-```
+# Preferred: the launcher (Windows: double-click Start-OMP-Deck.cmd)
+bash Start-OMP-Deck.sh
 
-The two instances now share **history only**. Five env vars give you full
-state separation:
-
-| Concern                  | prod tree            | dev worktree                     |
-| ------------------------ | -------------------- | -------------------------------- |
-| Server port              | `OMP_DECK_PORT=8788` | `OMP_DECK_PORT=8889`             |
-| Web (Vite) port          | `5173`               | `OMP_DECK_WEB_PORT=5273`         |
-| Kanban / inbox / routines| `deck.db`            | `deck.dev.db`                    |
-| Managed `.env`, audit log| default `DATA_DIR`   | `OMP_DECK_DATA_DIR=.deck-data`   |
-| OAuth credentials + sessions | `~/.omp/agent/`  | same by default; set `OMP_AGENT_DIR` to isolate when testing the OAuth flow itself |
-
-Leave `OMP_AGENT_DIR` unset for routine dev so you don't re-login to Claude /
-Codex on every dev iteration. Set it to a fresh dir only when the change
-under test touches `auth.db` and you need to repeatedly clear the
-no-credentials state.
-
-Merge the branch back when ready; `git worktree remove ../omp-deck-dev`
-tears down the tree but keeps the branch and its commits.
-
-### What survives vs. dies on restart
-
-Survives on disk: tasks, inbox, routines, run history, session transcripts,
-auth credentials, settings.
-
-Dies on server restart: in-flight WS streams, in-progress agent turns,
-in-memory session caches, half-completed OAuth flows (the SDK's loopback
-listener is the recipient — losing the process loses the listener).
-
-That's exactly why the worktree pattern matters: your "I'm using it right
-now" deck only restarts when **you** decide to merge and bounce it.
-
-## Container dev loop
-
-The production stack is the repo's Docker Compose setup. For development you can
-also run a containerized dev stack — bind-mounted sources + Vite HMR + `bun --hot`:
-
-```sh
+# Or, raw:
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-What differs from the worktree pattern (above):
-
-- Separate project (`omp-deck-dev`), separate image (`omp-deck-dev:latest`), so it
-  cannot recreate or clobber the production container.
-- Dev ports `127.0.0.1:8889` (server) and `127.0.0.1:5273` (web); the base file's
-  `127.0.0.1:8788:8788` mapping is replaced, not appended.
-- Prod-adjacent managed state lives in `./.deck-dev/` (sibling of prod data, own
-  agent volume `./.deck-dev/agent:/data/omp-agent`); prod data stays at
-  `apps/server/data/`, and the shared prod workspace is bind-mounted read-write
-  as today (the dev loop targets the same tree).
-- `OMP_DECK_WEB_DIST` is set to an empty value — Vite owns the web half; the dev
-  server serves only the landing stub. Stale-dist serving is guarded only in the
-  absence of a `dist/` directory in the bind mount; if you ever run a prod build
-  inside the same checkout, the dev server may serve it. Remove `dist/` first.
-- The dev stack does **not** auto-start; it is launched manually above.
-- Self-signed HTTPS: `apps/web/ssl/` (gitignored, never baked) is present only if
-  you have Copied it from your host checkout; Vite serves HTTPS on 5273 —
-  `curl -fksS`.
-
-**Kill-switch:** the production stack — `docker-compose.yml`, container
-`omp-deck-omp-deck-1`, host port `127.0.0.1:8788` — is never touched by this path.
-
-**Fresh machine / team fallback:** this scheme reuses the host's `node_modules`
-(Linux-only, x64, uid 1000) under the name `.:/app`, so a fresh clone without
-`node_modules` will boot against an empty `/app`. The fallback is an anonymous
-volume plus an in-container install:
+Open <http://127.0.0.1:5174> (server on `:8789`; loopback-only — plain HTTP by default, HTTPS when dev certs exist under `apps/web/ssl/`, in which case Vite serves HTTPS). The stack is isolated from production: own project
+(`omp-deck-dev`), own image (`omp-deck-dev:latest`), ports `8789`/`5174`,
+dev copies under `./.deck-dev/` (`kb`, `data`, `agent` — never the prod
+`./kb`, `./data`, or `./agent`), shared workspace `./workspace` (same tree — see below).
+No host networking, no named shadow volumes.
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build -v omp-deck-dev-deps:/app/node_modules
-# or: build the image with --production-less, then `docker exec -it <dev> bun install --frozen-lockfile`
+# host-side — the sources are mounted, so installs/adds land on the host tree
+bun install
+bun add <pkg>
+
+# logs, stop, status
+docker compose -f docker-compose.yml -f docker-compose.dev.yml logs -f omp-deck
+docker compose -f docker-compose.yml -f docker-compose.dev.yml stop
+docker compose -f docker-compose.yml -f docker-compose.dev.yml ps
 ```
 
-When you do that, do **not** copy `node_modules` from your host into the image —
-keep the bind-mount scheme for Linux dev boxes only. Engines require
-`bun >= 1.3.14`; on host-side installs, plain `bun install` works on bun 1.3.x
-but `--frozen-lockfile --dry-run` may fail against a host-built lockfile.
+`apps/web/dist/` must not be stale if you run a prod build in the tree —
+it is gitignored and the dev stack never serves it (Vite owns the web
+half — `OMP_DECK_WEB_DIST` stays empty in dev).
+
+### What differs from production
+
+- **Same environment, same user** — `USER 1000:1000`, host-installed
+  node_modules (bind-mounted tree); `NODE_ENV=development`; server on
+  `8789`; nothing else differs.
+- **Development-only data** — `OMP_DECK_DB_PATH=/data/omp-deck/deck.dev.db`,
+  `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_AGENT_DIR=/data/omp-agent`, served
+  by dev copies under `./.deck-dev/` (`kb`, `data`, `agent`, seeded once by
+  the launcher). Env keys left empty.
+- **No auto-start** — launched manually above (`restart: "no"`).
+
+**Kill-switch:** the production stack — `docker-compose.yml`, container
+`omp-deck-omp-deck-1`, host port `127.0.0.1:8788` — is never touched by this
+path. `./.deck-dev/` is never overwritten by a prod bring-up either.
+
+### Why the container and not a host checkout
+
+A host checkout would need a second node_modules + Vite + 8789/5174 ports
+and is still the "production" environment by definition — the dev stack
+shares the app's exact production image (same user, same bun, same install
+semantics) with only the dev entrypoint and dev-only env vars swapped in.
+One checkout, one loop.
 
 ## Code quality
 
-- `bun run typecheck` must pass before opening a PR.
-- `bun run --filter '@omp-deck/web' build` must build clean.
+- In-container: `docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun run typecheck` must pass before opening a PR.
+- In-container: `docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun run --filter '@omp-deck/web' build` must build clean.
 - New REST routes go through `packages/protocol` types — no `any` at the wire.
 - New SDK touchpoints go through `apps/server/src/bridge` — the route layer
   must not import `@oh-my-pi/pi-coding-agent` directly.
@@ -150,9 +108,11 @@ but `--frozen-lockfile --dry-run` may fail against a host-built lockfile.
 Bun test runs across server + web + protocol workspaces:
 
 ```sh
-bun test                  # all workspaces
-cd apps/server && bun test
-cd apps/web && bun test
+# from the repo root (in the container)
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun test
+# or per workspace
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck sh -c 'cd apps/server && bun test'
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck sh -c 'cd apps/web && bun test' 
 ```
 
 Coverage is partial — heavy on the bridge layer (plan-mode, queue shadow,
@@ -160,8 +120,8 @@ todo synthesis, ext-ui dialogs, reducer event handling) and DB layer
 (tasks, routines, notifications, deck-action steps). UI components +
 routes are still primarily verified end-to-end via:
 
-1. `bun run typecheck` across every workspace.
-2. Manual browser smoke against `http://127.0.0.1:5173`.
+1. `bun run typecheck` across every workspace (in-container, above).
+2. Manual browser smoke against <http://127.0.0.1:5174>.
 3. API smokes — small PowerShell or curl scripts under `.logs/` (gitignored).
 
 When you add a feature with non-trivial state, ship at least the

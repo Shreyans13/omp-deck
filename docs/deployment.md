@@ -18,8 +18,9 @@ Bind the deck to loopback. Tailscale Serve exposes it to your tailnet over
 HTTPS with mTLS-style identity.
 
 ```sh
-# Run the deck loopback-only — the default
-OMP_DECK_HOST=127.0.0.1 OMP_DECK_PORT=8788 bun run start
+# Run the deck loopback-only — the compose file already binds 127.0.0.1:8788
+# and 127.0.0.1:5173
+docker compose up -d --build
 
 # Then on the same host:
 tailscale serve --bg --https=443 http://127.0.0.1:8788
@@ -47,7 +48,7 @@ If you don't run Tailscale on the host:
 
 ```sh
 # On the deck host:
-bun run start                                        # bound to 127.0.0.1:8788
+docker compose up -d --build                  # bound to 127.0.0.1:8788 + 127.0.0.1:5173
 
 # On your local box:
 ssh -L 8788:127.0.0.1:8788 user@deck-host
@@ -65,42 +66,40 @@ Host deck-host
 
 ## Docker
 
-A `Dockerfile` and `docker-compose.yml` ship in the repo root. The image
-build does an end-to-end Bun build of the server + web bundle, then runs the
-server in production mode (loopback by default).
+A `Dockerfile` and `docker-compose.yml` ship in the repo root. The image builds the server and web from source and runs both — the server on `127.0.0.1:8788` and the web UI (Vite) on `127.0.0.1:5173`, loopback-only.
 
 ```sh
 docker build -t omp-deck .
-docker run -d --name omp-deck \
-  -p 127.0.0.1:8788:8788 \
-  -v omp-deck-agent:/data/omp-agent \
-  -v /srv/work:/workspace \
-  -e OMP_AGENT_DIR=/data/omp-agent \
-  -e OMP_DECK_DEFAULT_CWD=/workspace \
-  -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY \
+docker run -d --name omp-deck \\
+  -p 127.0.0.1:8788:8788 \\
+  -p 127.0.0.1:5173:5173 \\
+  -v ./kb:/home/bun/kb \\
+  -v ./data:/data/omp-deck \\
+  -v ./agent:/data/omp-agent \\
+  -v ./workspace:/workspace \\
+  -e OMP_DECK_HOST=0.0.0.0 \\
+  -e OMP_DECK_PORT=8788 \\
+  -e OMP_DECK_WEB_PORT=5173 \\
+  -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY \\
   omp-deck
 ```
 
 Compose:
 
 ```sh
-docker compose up -d
+docker compose up -d --build
 ```
 
-The compose file binds `127.0.0.1:8788` on the host and mounts a named volume
-for omp's session+auth state. Sit Tailscale on top of the host port — same
-recipe as above.
+The compose file binds `127.0.0.1:8788` (server) and `127.0.0.1:5173` (web) on the host and bind-mounts `./kb`, `./data`, `./agent`, and `./workspace` — never named volumes. Override the host paths via `.env` (gitignored; see `.env.example` — compose-level vars such as `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_AGENT_HOST` / `OMP_DECK_WORKSPACE`). Sit Tailscale on top of the host port — same recipe as above.
 
-**Auth state**: the named volume `/data/omp-agent` is critical. Without it,
-every container restart starts from a blank `~/.omp/agent` and you'll be asked
-to re-authenticate.
+**Auth state**: the bind-mounted `./agent` directory is NOT what carries the SDK's sessions or auth — it's a docker-side hold passed as `OMP_AGENT_DIR`, consumed only by the persisted-session count in the onboarding probe. The SDK resolves its own dir (`~/.omp/agent` in the container, or `PI_CODING_AGENT_DIR`) and that path is **ephemeral per container recreation** — restarting the container never re-prompts for auth, and the mount never carries SDK sessions/auth. Do not expect `./agent` to re-authenticate you; it's a probe-side hold, not an auth state.
 
 ## Production knobs worth setting
 
 ```sh
 OMP_DECK_DB_PATH=/var/lib/omp-deck/deck.db    # outside the container fs
 OMP_DECK_DATA_DIR=/var/lib/omp-deck           # managed .env + audit + bridge db
-OMP_AGENT_DIR=/var/lib/omp/agent              # SDK session + auth
+OMP_AGENT_DIR=/var/lib/omp/agent              # onboarding-probe hold only — NOT SDK sessions/auth (the SDK stays under ~/.omp/agent or PI_CODING_AGENT_DIR, ephemeral)
 OMP_DECK_DEFAULT_CWD=/workspace               # mount your code here
 LOG_LEVEL=warn                                # quieter in steady state
 ```
@@ -109,7 +108,7 @@ LOG_LEVEL=warn                                # quieter in steady state
 
 Before exposing the deck on a network anyone else can reach:
 
-- [ ] `OMP_DECK_HOST=127.0.0.1` (default). Confirm with `ss -tlnp` or `netstat`.
+- [ ] The compose port mappings bind loopback (`127.0.0.1:8788` / `127.0.0.1:5173`) — the default for prod. Confirm with `ss -tlnp` or `netstat`.
 - [ ] Front it with Tailscale Serve, an SSH tunnel, or a reverse proxy that
       enforces auth. Never bind `0.0.0.0` without one.
 - [ ] Provider API keys live in env vars (via shell profile or the deck's
@@ -130,7 +129,7 @@ The deck embeds the omp SDK as a workspace dep. To pull a newer SDK:
 ```sh
 bun update @oh-my-pi/pi-coding-agent
 bun run typecheck
-bun run build
+docker compose up -d --build   # rebuild the image and restart the container
 ```
 
-Then restart the deck (Settings → Env → Restart, or kill+respawn).
+That re-runs the build and restarts the deck.

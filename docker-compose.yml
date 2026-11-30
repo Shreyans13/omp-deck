@@ -1,4 +1,4 @@
-# omp-deck server — loopback-bound by default. Front it with Tailscale or an
+# omp-deck — loopback-bound by default. Front it with Tailscale or an
 # SSH tunnel on the host. Never publish 0.0.0.0 unless you've put a real proxy
 # with auth in front (this image has no auth of its own).
 
@@ -9,43 +9,55 @@ services:
       dockerfile: Dockerfile
     image: omp-deck:latest
     restart: unless-stopped
-    # Loopback-only on the host. To expose over Tailscale, either:
-    #   - Run `tailscale serve --bg --https=443 http://127.0.0.1:8788`
-    #   - Or bind the Tailscale interface IP instead of 127.0.0.1.
+    # Loopback-only on the host: the web UI and API have no auth of their own,
+    # so they are kept off the LAN. To expose them, front the host with
+    # Tailscale or an SSH tunnel; do not publish 0.0.0.0.
+    # The web half is served by Vite on 5173 (OMP_DECK_WEB_DIST stays empty —
+    # the server serves no prebuilt bundle); the server API owns 8788.
     ports:
-      - "127.0.0.1:8788:8788"
+      - "127.0.0.1:8788:8788" # server (API)
+      - "127.0.0.1:5173:5173" # Vite web
     environment:
       # The container listens on all interfaces inside its network namespace.
       # Host-side loopback bind is what isolates it from the world.
       OMP_DECK_HOST: "0.0.0.0"
       OMP_DECK_PORT: "8788"
-      OMP_DECK_WEB_DIST: "/app/apps/web/dist"
+      OMP_DECK_WEB_PORT: "5173"
+      # Empty → the server serves no prebuilt bundle; Vite owns the web half.
+      OMP_DECK_WEB_DIST: ""
       # Default workspace cwd inside the container. Mount your actual workspace
       # under /workspace and set this to /workspace to give the agent access.
       OMP_DECK_DEFAULT_CWD: "/workspace"
+      # Knowledge-base root resolved by the server (defaults to ~/kb →
+      # /home/bun/kb in-container).
+      OMP_DECK_KB_ROOT: "/home/bun/kb"
       # Persisted omp session JSONLs + auth db live here.
       OMP_AGENT_DIR: "/data/omp-agent"
+      OMP_DECK_DATA_DIR: "/data/omp-deck"
+      OMP_DECK_DB_PATH: "/data/omp-deck/deck.db"
       NODE_ENV: "production"
       LOG_LEVEL: "info"
-      # Pass through provider keys (or pre-populate ~/.omp/agent/agent.db via the
+      # Pass through provider keys (or pre-populate the agent db via the
       # `omp /login` flow before baking the image).
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
     volumes:
-      # Persist omp session state across container restarts.
-      - omp-deck-agent:/data/omp-agent
+      # Host-side bind mounts (NOT named volumes) — kb/data/agent live next to
+      # the compose file by default (./kb, ./data, ./agent) and survive recreate.
+      - ${OMP_DECK_KB_HOST:-./kb}:/home/bun/kb
+      - ${OMP_DECK_DATA:-./data}:/data/omp-deck
+      - ${OMP_DECK_AGENT_HOST:-./agent}:/data/omp-agent
       # Mount the workspace the agent should operate in. Edit this for your box.
       - ${OMP_DECK_WORKSPACE:-./workspace}:/workspace
     # Send SIGTERM to the Bun process directly; it cleans up bridge + bun.serve.
     stop_signal: SIGTERM
     stop_grace_period: 10s
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8788/api/health"]
+      # Node one-liner (no curl/wget in the image): exit 0 only if BOTH the
+      # API (8788) and the Vite web (5173) answer ok.
+      test: ["CMD", "node", "-e", "Promise.all([fetch('http://127.0.0.1:8788/api/health').then(r=>r.ok),fetch('http://127.0.0.1:5173/').then(r=>r.ok)]).then(([a,b])=>process.exit(a&&b?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
-
-volumes:
-  omp-deck-agent:

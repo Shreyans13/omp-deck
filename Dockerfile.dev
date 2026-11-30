@@ -2,11 +2,13 @@
 #
 # omp-deck — development image (separate from the production Dockerfile).
 #
-# Sources are bind-mounted at runtime (.:/app), never baked into the image.
-# DevDependencies come from the host-mounted node_modules (reuse scheme), so
-# this image intentionally does NOT run `bun install` at build time — the
-# mount shadows /app/node_modules anyway. Only manifests are copied for
-# layer caching, and no sources are shipped.
+# Surgical mounts at runtime (see docker-compose.dev.yml): root manifests
+# (package.json, bun.lock, tsconfig.base.json), source trees (packages, apps),
+# host-installed node_modules, ./.deck-dev/{kb,data,agent} (seeded copies), and
+# ./workspace — never the whole repo root, never baked into the image.
+# Runtime node_modules come from the mounted tree — install them host-side
+# (`bun install`) before `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.
+# No dist is built — Vite serves the web half at runtime.
 #
 # Build:
 #   docker build -f Dockerfile.dev -t omp-deck-dev:latest .
@@ -15,22 +17,27 @@
 # bun >= 1.3.14 (see root package.json engines). No alpine: @oh-my-pi/pi-natives
 # ships glibc-linked .node binaries.
 
-FROM oven/bun:1.3.14 AS runtime
+FROM oven/bun:1.3.14
 
 WORKDIR /app
 
-# Workspace manifests only (cache-friendly). No sources, no node_modules, no dist.
-# NOTE: apps/desktop has no package.json (stale, not a workspace entry) — never ship it.
-COPY package.json bun.lock* tsconfig.base.json ./
-COPY packages/protocol/package.json packages/protocol/
-COPY apps/web/package.json apps/web/
-COPY apps/server/package.json apps/server/
-COPY apps/bridges/telegram/package.json apps/bridges/telegram/
+# Stale-dist guard: Vite owns the web half; never serve a baked dist.
+ENV OMP_DECK_WEB_DIST="" \
+    OMP_DECK_HOST=0.0.0.0 \
+    OMP_DECK_PORT=8789 \
+    OMP_DECK_WEB_PORT=5174 \
+    OMP_DECK_DEFAULT_CWD=/workspace \
+    OMP_DECK_KB_ROOT=/home/bun/kb \
+    NODE_ENV=development
 
 RUN mkdir -p /data/omp-deck /data/omp-agent \
     && chown -R 1000:1000 /data/omp-deck /data/omp-agent
 
 USER 1000:1000
 
-# 8788 = server (bun --hot; OMP_DECK_PORT inherited from the base file), 5173 = vite dev server.
-EXPOSE 5173 8788
+# 8789 = server (bun --hot), 5174 = vite dev server.
+EXPOSE 8789 5174
+
+WORKDIR /app
+
+CMD ["bun", "run", "dev"]

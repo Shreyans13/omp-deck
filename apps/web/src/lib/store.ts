@@ -37,7 +37,7 @@ const MAX_NOTIFICATIONS = 50;
 
 import { api } from "./api";
 import { applyEvent, initSession } from "./reducer";
-import type { SessionUi } from "./types";
+import type { OptimisticBubble, SessionUi } from "./types";
 import { WsClient, type WsStatus } from "./ws";
 
 function readBool(key: string, fallback: boolean): boolean {
@@ -161,7 +161,11 @@ interface StoreState {
 	refreshSessions(cwd?: string): Promise<void>;
 	createSession(opts: { cwd: string; resumeFromPath?: string; external?: boolean }): Promise<string>;
 	selectSession(id: string): void;
-	sendPrompt(text: string, images?: import("@omp-deck/protocol").ImageAttachment[]): void;
+	sendPrompt(
+		text: string,
+		images?: import("@omp-deck/protocol").ImageAttachment[],
+		opts?: { streamingBehavior?: "steer" | "followUp" },
+	): void;
 	abort(): void;
 	/** Drop every queued (followUp / steering) prompt for the active session.
 	 *  Server echoes a `queue_cleared` session event that reconciles
@@ -177,6 +181,9 @@ interface StoreState {
 	archiveSession(id: string): Promise<void>;
 	toggleAllToolCards(): void;
 	setToolCardOpen(id: string, open: boolean): void;
+	/** Set (or clear) the optimistic bubble for the active session (client-synthesized). */
+	setOptimisticBubble(bubble: OptimisticBubble | null): void;
+	/** Set the composer pre-fill for the active session (Tasks view → Chat). */
 	setPendingDraft(draft: { text: string } | undefined): void;
 	setSidebarOpen(open: boolean): void;
 	setInspectorOpen(open: boolean): void;
@@ -289,12 +296,17 @@ export const useStore = create<StoreState>()(
 			}
 		},
 
-		sendPrompt(text, images) {
+		sendPrompt(text, images, opts) {
 			const id = get().activeId;
 			if (!id) return;
-			const frame: Parameters<NonNullable<StoreState["ws"]>["send"]>[0] = images && images.length > 0
-				? { type: "prompt", sessionId: id, text, images }
-				: { type: "prompt", sessionId: id, text };
+			const behavior = opts?.streamingBehavior;
+			const frame: Parameters<NonNullable<StoreState["ws"]>["send"]>[0] = {
+				type: "prompt",
+				sessionId: id,
+				text,
+				...(behavior && behavior !== "followUp" ? { streamingBehavior: behavior } : {}),
+				...(images && images.length > 0 ? { images } : {}),
+			};
 			get().ws?.send(frame);
 		},
 
@@ -393,6 +405,25 @@ export const useStore = create<StoreState>()(
 
 		setPendingDraft(draft) {
 			set({ pendingDraft: draft });
+		},
+		setOptimisticBubble(bubble) {
+			const id = get().activeId;
+			if (!id) return;
+			const prev = get().sessionsById[id];
+			if (!prev) return;
+			const event = bubble
+				? {
+						type: "optimistic_bubble_set",
+						kind: bubble.kind,
+						id: bubble.id,
+						text: bubble.text,
+						...(bubble.images ? { images: bubble.images } : {}),
+						sentAt: bubble.sentAt,
+					}
+				: { type: "optimistic_bubble_set", text: "" };
+			const next = applyEvent(prev, event as never);
+			if (next === prev) return;
+			set((s) => ({ sessionsById: { ...s.sessionsById, [id]: next } }));
 		},
 
 		setSidebarOpen(open) {

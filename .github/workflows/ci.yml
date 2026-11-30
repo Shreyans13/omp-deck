@@ -67,7 +67,7 @@ jobs:
       - name: boot + /api/health
         run: |
           set -euo pipefail
-          docker run -d --name omp-deck-ci -p 127.0.0.1:8788:8788 omp-deck:ci
+          docker run -d --name omp-deck-ci -p 127.0.0.1:8788:8788 -p 127.0.0.1:5173:5173 omp-deck:ci
           # Wait up to ~30s for the server to bind. Crash-loop containers
           # exit before then; we surface logs either way.
           for i in $(seq 1 30); do
@@ -90,6 +90,9 @@ jobs:
           echo
           echo "=== /api/tasks ==="
           curl -fs http://127.0.0.1:8788/api/tasks
+          echo
+          echo "=== / (Vite 5173) ==="
+          curl -fs http://127.0.0.1:5173/ > /dev/null
 
       - name: cleanup
         if: always()
@@ -99,7 +102,7 @@ jobs:
   #
   # Validates the dev overlay: the merged docker-compose.dev.yml renders and
   # the dev image builds. Cheap and deterministic — the live dev loop itself
-  # (bind mounts, host node_modules, ports 8889/5273) is runtime-only and
+  # (bind mounts, host node_modules, ports 8789/5174) is runtime-only and
   # stays out of CI.
   dev-compose:
     name: dev compose config + image build

@@ -1,6 +1,6 @@
-# Build context hygiene for the dev image (Dockerfile.dev). No baked sources, no
-# node_modules, no data, no secrets — sources and node_modules are bind-mounted
-# at runtime.
+# Build-context hygiene for BOTH images (prod Dockerfile bakes sources+deps;
+# dev Dockerfile.dev bind-mounts them at runtime — either way the context must
+# never carry local state, secrets, or prod data).
 .git
 **/.git
 **/node_modules
@@ -18,13 +18,15 @@
 **/.env
 **/.env.*
 
-# Runtime + deck-managed data
-apps/server/data
-**/data
-
-# Local-only workspace state
+# Local-only workspace state + prod data dirs (never bake)
 **/workspace
 workspace
+**/data
+**/agent
+**/kb
+
+# Runtime + deck-managed data
+apps/server/data
 
 # Local dev junk
 .logs

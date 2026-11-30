@@ -13,7 +13,7 @@ export function AssistantMessage({ msg, toolCalls }: Props) {
 	const lastBlockIdx = msg.blocks.length - 1;
 
 	return (
-		<div className="space-y-2">
+		<div className="msg-row space-y-2">
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-2xs uppercase tracking-meta text-ink-3">
 				<span className="text-ink-2">omp</span>
 				{msg.model ? <span className="text-ink-4 normal-case tracking-normal">{msg.model}</span> : null}

@@ -2,74 +2,65 @@
 #
 # omp-deck — single-image build.
 #
-# Stage 1 builds the web bundle with Vite. Stage 2 is a slim runtime that runs
-# the Bun server (which natively executes .ts), serves the built web bundle as
-# static files, and bridges into the embedded @oh-my-pi/pi-coding-agent SDK.
+# Vite serves the web UI at runtime (no web build step is baked into the
+# image); the Bun server runs alongside it and bridges into the embedded
+# @oh-my-pi/pi-coding-agent SDK.
 #
 # Build:
 #   docker build -t omp-deck .
 #
-# Run (loopback, expose via Tailscale Funnel / SSH tunnel on host):
-#   docker run --rm -p 127.0.0.1:8788:8788 \
-#     -v omp-deck-agent:/root/.omp/agent \
-#     -e OMP_DECK_HOST=0.0.0.0 \
-#     -e OMP_DECK_PORT=8788 \
+# Run (loopback, expose via Tailscale / SSH tunnel on host):
+#   docker run --rm -p 127.0.0.1:8788:8788 -p 127.0.0.1:5173:5173 \
+#     -v /path/to/kb:/home/bun/kb \
+#     -v /path/to/data:/data/omp-deck \
+#     -v /path/to/agent:/data/omp-agent \
+#     -v /path/to/workspace:/workspace \
 #     omp-deck
 
-# ─── Stage 1: build web ────────────────────────────────────────────────────
-#
 # `oven/bun:<ver>` is the Debian-slim variant (glibc). We avoid `-alpine`
 # because `@oh-my-pi/pi-natives` ships prebuilt `.node` binaries linked
 # against glibc's `ld-linux-x86-64.so.2`; Alpine's musl libc would fail
 # to load them at runtime (no `linux-x64-musl` variant exists).
-FROM oven/bun:1.3.14 AS web-build
+FROM oven/bun:1.3.14
 WORKDIR /app
 
 # Workspace manifests first for cache-friendly install. All five must be
 # present so bun's frozen-lockfile resolver sees the same workspace graph
 # the lockfile was generated against — including the telegram bridge,
 # whose runtime is opt-in but whose manifest is part of the lockfile.
-COPY package.json bun.lock* tsconfig.base.json ./
-COPY packages/protocol/package.json packages/protocol/
-COPY apps/web/package.json apps/web/
-COPY apps/server/package.json apps/server/
-COPY apps/bridges/telegram/package.json apps/bridges/telegram/
-RUN bun install --frozen-lockfile
-
-# Web sources + protocol (referenced as workspace:*).
-COPY packages/protocol packages/protocol
-COPY apps/web apps/web
-
-WORKDIR /app/apps/web
-RUN bun run build
-
-# ─── Stage 2: runtime ──────────────────────────────────────────────────────
-FROM oven/bun:1.3.14 AS runtime
-WORKDIR /app
-
-# Re-install with only server-relevant workspace (still pulls protocol).
-COPY package.json bun.lock* tsconfig.base.json ./
-COPY packages/protocol/package.json packages/protocol/
-COPY apps/server/package.json apps/server/
-COPY apps/web/package.json apps/web/
-COPY apps/bridges/telegram/package.json apps/bridges/telegram/
-
-RUN bun install --frozen-lockfile --production
+COPY --chown=1000:1000 package.json bun.lock* tsconfig.base.json ./
+COPY --chown=1000:1000 packages/protocol/package.json packages/protocol/
+COPY --chown=1000:1000 apps/server/package.json apps/server/
+COPY --chown=1000:1000 apps/web/package.json apps/web/
+COPY --chown=1000:1000 apps/bridges/telegram/package.json apps/bridges/telegram/
+# Full deps (NOT --production): devDependencies (vite) are needed at runtime.
+RUN bun install --frozen-lockfile && chown -R 1000:1000 /app
 
 # Sources for runtime (Bun executes TS natively — no transpile step).
-COPY packages/protocol packages/protocol
-COPY apps/server apps/server
+COPY --chown=1000:1000 packages/protocol packages/protocol
+COPY --chown=1000:1000 apps/server apps/server
+COPY --chown=1000:1000 apps/web apps/web
 
-# Built web assets.
-COPY --from=web-build /app/apps/web/dist /app/apps/web/dist
-
-# Server resolves OMP_DECK_WEB_DIST or auto-discovers ../web/dist relative to
-# its cwd. Pin it explicitly here.
-ENV OMP_DECK_WEB_DIST=/app/apps/web/dist \
+# OMP_DECK_WEB_DIST stays empty — the server serves no prebuilt bundle;
+# Vite owns the web half on OMP_DECK_WEB_PORT.
+ENV OMP_DECK_WEB_DIST="" \
     OMP_DECK_HOST=0.0.0.0 \
     OMP_DECK_PORT=8788 \
+    OMP_DECK_WEB_PORT=5173 \
+    OMP_DECK_DEFAULT_CWD=/workspace \
+    OMP_DECK_KB_ROOT=/home/bun/kb \
     NODE_ENV=production
 
-WORKDIR /app/apps/server
-EXPOSE 8788
-CMD ["bun", "src/index.ts"]
+# Upgrade note (existing boxes): the image now runs as uid 1000 (non-root).
+# A pre-existing volume/bind-mount created under the previous rootless image
+# may be owned by root and will fail with EACCES. Re-initialize it once
+# before the first start of this image, e.g.:
+#   docker run --rm -v <volume>:/d alpine chown -R 1000:1000 /d
+# (repeat for the host-mounted OMP_DECK_DATA / OMP_DECK_AGENT_HOST dirs; match
+# the uid your host user runs with or map it with a bind-mount owner override).
+RUN mkdir -p /data/omp-deck /data/omp-agent && chown -R 1000:1000 /data/omp-deck /data/omp-agent
+USER 1000:1000
+
+WORKDIR /app
+EXPOSE 8788 5173
+CMD ["bun", "run", "serve"]

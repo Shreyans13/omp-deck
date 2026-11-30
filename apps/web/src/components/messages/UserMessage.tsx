@@ -1,9 +1,10 @@
 import type { UserMsg } from "@/lib/types";
 import { Markdown } from "@/lib/markdown";
+import { LazyImage } from "./LazyImage";
 
 export function UserMessage({ msg }: { msg: UserMsg }) {
 	return (
-		<div className="space-y-1.5">
+		<div className="msg-row space-y-1.5">
 			<div className="meta">
 				you
 				{msg.synthetic ? <span className="ml-1.5 text-thinking">· synthetic</span> : null}
@@ -11,11 +12,12 @@ export function UserMessage({ msg }: { msg: UserMsg }) {
 			{msg.images && msg.images.length > 0 ? (
 				<div className="flex flex-wrap gap-1.5">
 					{msg.images.map((img, i) => (
-						<img
+						<LazyImage
 							key={i}
 							src={`data:${img.mimeType};base64,${img.data}`}
 							alt={`pasted ${i + 1}`}
-							className="h-28 w-28 rounded border border-line object-cover"
+							className="h-28 w-28 overflow-hidden rounded border border-line"
+							imgClassName="block h-full w-full object-cover"
 						/>
 					))}
 				</div>

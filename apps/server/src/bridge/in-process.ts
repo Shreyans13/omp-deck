@@ -105,7 +105,9 @@ export class InProcessAgentBridge implements AgentBridge {
 	} = {}) {
 		this.idleTimeoutMs = opts.idleTimeoutMs ?? 15 * 60_000; // 15 min default
 		this.reapIntervalMs = opts.reapIntervalMs ?? 60_000; // scan once a minute
-		this.autoStartCommand = opts.autoStartCommand ?? "/start";
+		// Omitted value disables auto-start (parseAutoStart maps empty to null);
+		// explicit null/empty also disables.
+		this.autoStartCommand = opts.autoStartCommand ?? null;
 		if (this.idleTimeoutMs > 0) this.startReaper();
 	}
 

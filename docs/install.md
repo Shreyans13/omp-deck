@@ -8,9 +8,9 @@ omp-deck is the cockpit UI for [`oh-my-pi`](https://github.com/can1357/oh-my-pi)
 > Providers (OAuth) or Settings → Env (API key). The `omp` CLI is **not**
 > required — the deck bundles the SDK in-process. See the [README quickstart](../README.md#quickstart).
 
-The longer paths below clone from source and are aimed at contributors or
-users who want the Vite dev server + hot reload. Two flavors depending on
-whether you already use omp on this machine:
+The longer paths below clone from source and run the **dev container** —
+bind-mounted sources + Vite HMR + `bun --hot`, the same image family as
+production. Two flavors depending on whether you already use omp on this machine:
 
 - [Path A — You already have omp installed and authenticated](#path-a--existing-omp-user)
 - [Path B — Fresh install (no omp yet)](#path-b--fresh-install)
@@ -23,6 +23,7 @@ whether you already use omp on this machine:
 | Tool | Version | Why |
 |---|---|---|
 | [Bun](https://bun.sh) | ≥ 1.3.14 | Runtime for both the deck server and the web bundler. |
+| [Docker](https://docs.docker.com/get-docker/) | any recent (with Compose v2) | Required for the dev container path below. |
 | Git | any recent | To clone the repo. |
 | A modern browser | Chrome / Edge / Firefox / Safari, recent | Renders the deck. WebSocket support is required. |
 
@@ -39,20 +40,23 @@ pick it up automatically — no re-auth needed.
 ```sh
 git clone https://github.com/bjb2/omp-deck.git
 cd omp-deck
-bun install
-bun run dev
+bash Start-OMP-Deck.sh          # Windows: double-click Start-OMP-Deck.cmd
 ```
 
-Open <http://127.0.0.1:5173>. Your existing sessions appear in the sidebar.
+Open <http://127.0.0.1:5174> — web (Vite) on `127.0.0.1:5174`, API server on
+`127.0.0.1:8789`; the deck and its sessions run inside the dev container —
+kb/data/agent are copies seeded under `./.deck-dev/`, never prod's live data.
 Pick a workspace, create a session, send a prompt.
 
 That's it.
 
 ### Optional: custom data dir
 
-The deck writes its own SQLite database, env file, and bridge state under
-`%LOCALAPPDATA%/omp-deck` (Windows) or `$XDG_CONFIG_HOME/omp-deck` (Linux /
-macOS). To override, set `OMP_DECK_DATA_DIR` before `bun run dev`.
+In the dev container, the deck writes its SQLite database (`deck.dev.db`),
+env file, and bridge state under `./.deck-dev/data/` — a copy of prod's data,
+never prod's live data. In prod (the default compose file), state lives under
+`./data/` (override via `OMP_DECK_DATA`); kb/data/agent are the prod bind-mounts
+(`./kb`, `./data`, `./agent` — override via `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_AGENT_HOST`).
 
 ---
 
@@ -102,11 +106,10 @@ provider API key(s) there. The deck will write them to its managed `.env`.
 ```sh
 git clone https://github.com/bjb2/omp-deck.git
 cd omp-deck
-bun install
-bun run dev
+bash Start-OMP-Deck.sh          # Windows: double-click Start-OMP-Deck.cmd
 ```
 
-Open <http://127.0.0.1:5173>.
+Open <http://127.0.0.1:5174>.
 
 You'll see a single "Welcome to omp-deck" task in the kanban. Read it; it
 covers the next 10 minutes of orientation.
@@ -117,8 +120,8 @@ covers the next 10 minutes of orientation.
 
 A quick smoke list after either path:
 
-1. **Health endpoint**: `curl http://127.0.0.1:8788/api/health` returns `{"ok":true,...}`.
-2. **Web bundle**: opening <http://127.0.0.1:5173> shows the chat view (or
+1. **Health endpoint**: `curl http://127.0.0.1:8789/api/health` returns `{"ok":true,...}`.
+2. **Web**: opening <http://127.0.0.1:5174> shows the chat view (or
    the kanban — there's no auth, so any route works).
 3. **First session**: click "+ new session" in the sidebar, send any prompt.
    You should see streaming text within a couple of seconds.
@@ -131,12 +134,10 @@ If any of those fail, see [troubleshooting](#troubleshooting) below.
 
 ## Where state lives
 
-- **omp session/auth data**: `~/.omp/agent/` (override via `OMP_AGENT_DIR`).
-- **Deck kanban + routines + inbox**: `apps/server/data/deck.db` by default;
-  override via `OMP_DECK_DB_PATH`.
-- **Deck-managed env file + audit log**: `<dataDir>/.env` and
-  `<dataDir>/env-audit.log` — see [configuration.md](./configuration.md)
-  for `dataDir` resolution rules.
+- **omp session/auth data**: the SDK's agent dir — `~/.omp/agent/` in the container (prod and dev), or `PI_CODING_AGENT_DIR`; **ephemeral per container recreation**. The host-side bind-mount `./agent` (prod, override `OMP_DECK_AGENT_HOST`) / `./.deck-dev/agent` (dev, seeded copy) is a docker-side hold passed as `OMP_AGENT_DIR` — consumed only by the persisted-session count in the onboarding probe, NOT by the SDK (the SDK resolves its own dir). npm flow keeps `~/.omp/agent/` (no OMP_AGENT_DIR override — that path is probe-only).
+- **Knowledge base**: `./kb/` (prod, override `OMP_DECK_KB_HOST`) bind-mounted at the container's KB root `/home/bun/kb`; the dev stack uses a copy under `./.deck-dev/kb/` (seeded once from prod's kb). The `/kb` view and the agent read/write the same markdown.
+- **Deck kanban + routines + inbox**: prod `./data/deck.db` (override `OMP_DECK_DATA` / `OMP_DECK_DB_PATH`); dev `./.deck-dev/data/deck.dev.db` (`OMP_DECK_DB_PATH` / `OMP_DECK_DATA_DIR` in `docker-compose.dev.yml`).
+- **Deck-managed env file + audit log**: `<dataDir>/.env` and `<dataDir>/env-audit.log` — `<dataDir>` is `./data` in prod and `./.deck-dev/data` in dev (see [configuration.md](./configuration.md) for `dataDir` resolution rules).
 - **Telegram bridge mapping DB**: `<dataDir>/telegram-bridge.db` (only created
   when the bridge runs).
 - **Marketplace state**: `~/.omp/plugins/installed_plugins.json` and
@@ -149,10 +150,9 @@ If any of those fail, see [troubleshooting](#troubleshooting) below.
 To wipe deck state while preserving omp's own data:
 
 ```sh
-# Stop the deck (Ctrl+C in its terminal)
-rm -rf apps/server/data/                    # kanban + routines + inbox
-rm -rf ~/.config/omp-deck/                  # Linux/macOS dataDir
-rmdir /S /Q %LOCALAPPDATA%\omp-deck         # Windows dataDir
+# Stop the deck (bash Start-OMP-Deck.sh stop in dev; docker compose down in prod)
+rm -rf ./data/                    # prod: kanban + routines + inbox + managed env
+rm -rf ./.deck-dev/               # dev: kb/data/agent copies + deck.dev.db
 ```
 
 To also drop omp:
@@ -167,11 +167,12 @@ rm -rf ~/.omp/                              # sessions + auth
 
 ## Troubleshooting
 
-**`bun install` fails on a network error.** Bun caches packages globally;
-retry usually succeeds. If you're behind a corporate proxy, set
-`BUN_INSTALL_CACHE_DIR` and `HTTPS_PROXY`.
+**`bun install` fails on a network error.** In-container, bun caches packages
+in the container (override `BUN_INSTALL_CACHE_DIR` / `HTTPS_PROXY` via
+`docker-compose.dev.yml`). Retry usually succeeds; the container preserves
+the cache across `up` cycles.
 
-**Port 8788 is already in use.** Set `OMP_DECK_PORT=<any free port>` before `bun run dev`. The vite proxy auto-follows.
+**Port 8789/5174 is already in use.** Edit the host port mapping in `docker-compose.dev.yml` (and the matching `OMP_DECK_PORT` / `OMP_DECK_WEB_PORT`), then recreate the container. The Vite proxy follows `OMP_DECK_PORT`.
 
 **No models appear in the model picker.** Open Settings → Env and confirm
 at least one of `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / etc. is set. If you

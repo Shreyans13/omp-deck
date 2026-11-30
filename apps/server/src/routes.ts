@@ -42,6 +42,14 @@ import type { BridgeSupervisor } from "./bridge-supervisor.ts";
 import type { MarketplaceService } from "./marketplace-service.ts";
 import type { SkillsService } from "./skills-service.ts";
 import type { KbService } from "./kb-service.ts";
+import {
+	clearDraft,
+	DraftConflictError,
+	DraftStorageError,
+	DraftValidationError,
+	readDraft,
+	writeDraft,
+} from "./draft-store.ts";
 
 const LIVE_WRITER_WINDOW_MS = 120_000;
 
@@ -160,6 +168,23 @@ export function buildRouter(
 						...(body.model ? { model: body.model } : {}),
 						...(body.suppressAutoStart ? { suppressAutoStart: true } : {}),
 					});
+			if (!body.resumeFromPath) {
+				// Fresh session: confirm it actually exists/is retrievable before
+				// returning 200. If verification fails, dispose the half-created
+				// session and report 502 so callers don't accumulate phantom sessions.
+				let verified: SessionHandle | undefined;
+				try {
+					verified = bridge.getSession(handle.sessionId);
+				} catch (err) {
+					log.warn(`fresh session verification threw`, { err: String(err) });
+					verified = undefined;
+				}
+				if (!verified) {
+					log.error(`fresh session ${handle.sessionId} not retrievable after create`);
+					await handle.dispose().catch((err) => log.warn(`cleanup dispose failed`, err));
+					return c.json({ error: "session created but not retrievable" }, 502);
+				}
+			}
 			const resp: CreateSessionResponse = {
 				sessionId: handle.sessionId,
 				sessionFile: handle.sessionFile,
@@ -314,6 +339,74 @@ export function buildRouter(
 			}
 		}
 		return c.json({ archivedTo: path.basename(result.archivedTo) });
+	});
+
+	// ── Opt-in per-session draft persistence ─────────────────────────────
+	app.get("/sessions/:id/draft", async (c) => {
+		const id = c.req.param("id");
+		try {
+			const draft = await readDraft(config.draftsRoot, id);
+			if (!draft) return c.json({ revision: 0, text: "", images: [] });
+			return c.json({ revision: draft.revision, text: draft.text, images: draft.images });
+		} catch (err) {
+			if (err instanceof DraftValidationError) return c.json({ error: err.message }, 400);
+			if (err instanceof DraftStorageError) return c.json({ error: "draft storage unavailable" }, 503);
+			log.error("read draft failed", err);
+			return c.json({ error: String(err) }, 500);
+		}
+	});
+
+	app.put("/sessions/:id/draft", async (c) => {
+		const id = c.req.param("id");
+		let body: { text?: unknown; images?: unknown; expectedRevision?: unknown };
+		try {
+			body = (await c.req.json()) as typeof body;
+		} catch {
+			return c.json({ error: "invalid json body" }, 400);
+		}
+		if (!body || typeof body !== "object") return c.json({ error: "invalid json body" }, 400);
+		if (typeof body.text !== "string") return c.json({ error: "text must be a string" }, 400);
+		if (body.images !== undefined && !Array.isArray(body.images)) {
+			return c.json({ error: "images must be an array" }, 400);
+		}
+		const expectedRevision = body.expectedRevision;
+		if (expectedRevision !== undefined && !Number.isInteger(expectedRevision)) {
+			return c.json({ error: "expectedRevision must be an integer" }, 400);
+		}
+		try {
+			const newRevision = await writeDraft(
+				config.draftsRoot,
+				id,
+				body.text,
+				(body.images ?? []) as unknown[],
+				expectedRevision as number | undefined,
+			);
+			return c.json({ revision: newRevision });
+		} catch (err) {
+			if (err instanceof DraftConflictError) {
+				return c.json(
+					{ error: "revision conflict", expected: err.expected, current: err.current },
+					409,
+				);
+			}
+			if (err instanceof DraftValidationError) return c.json({ error: err.message }, 400);
+			if (err instanceof DraftStorageError) return c.json({ error: "draft storage unavailable" }, 503);
+			log.error("write draft failed", err);
+			return c.json({ error: String(err) }, 500);
+		}
+	});
+
+	app.delete("/sessions/:id/draft", async (c) => {
+		const id = c.req.param("id");
+		try {
+			await clearDraft(config.draftsRoot, id);
+			return c.json({ ok: true });
+		} catch (err) {
+			if (err instanceof DraftValidationError) return c.json({ error: err.message }, 400);
+			if (err instanceof DraftStorageError) return c.json({ error: "draft storage unavailable" }, 503);
+			log.error("clear draft failed", err);
+			return c.json({ error: String(err) }, 500);
+		}
 	});
 
 	app.route("/", buildTasksRouter());

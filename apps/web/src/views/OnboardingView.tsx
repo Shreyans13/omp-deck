@@ -258,9 +258,12 @@ function Step2Kb({
 			<div>
 				<h1 className="text-xl font-semibold text-ink">Knowledge base</h1>
 				<p className="mt-2 text-sm text-ink-2">
-					omp·deck's <code className="font-mono">/kb</code> view is a
-					plaintext-portable wiki the agent reads and writes. Set one up now and
-					the agent has somewhere to put long-term memory.
+				omp·deck's <code className="font-mono">/kb</code> view is a
+				plaintext-portable wiki the agent reads and writes. In the production container,
+				the default is your host's <code className="font-mono">./kb</code> — bind-mounted
+				into the container, so the agent and you share the same markdown. In the dev container,
+				a copy is seeded under <code className="font-mono">./.deck-dev/kb</code> instead.
+				Set one up now and the agent has somewhere to put long-term memory.
 				</p>
 			</div>
 

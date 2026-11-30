@@ -31,15 +31,50 @@ The same directory holds:
   Values are never logged.
 - `telegram-bridge.db` — chat→session map (only when the bridge runs).
 
+## Container deployments
+
+Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
+
+**Prod** — `docker compose up -d --build` from the repo root. Loopback-only,
+no auth layer in the image (front with Tailscale/SSH tunnel):
+
+- Ports: `127.0.0.1:8788:8788` (server) + `127.0.0.1:5173:5173` (Vite).
+- Host-side binds (defaults): `./kb` → `/home/bun/kb` · `./data` →
+  `/data/omp-deck` · `./agent` → `/data/omp-agent` · `./workspace` →
+  `/workspace`.
+- Key env: `OMP_DECK_HOST=0.0.0.0` (in-container), `OMP_DECK_PORT=8788`,
+  `OMP_DECK_WEB_PORT=5173`, `OMP_DECK_WEB_DIST=""` (explicit empty is authoritative — no
+  fallback to cwd-relative layouts; the server serves no static dist and Vite owns the
+  web half), `OMP_DECK_DEFAULT_CWD=/workspace`,
+  `OMP_DECK_KB_ROOT=/home/bun/kb`, `OMP_AGENT_DIR=/data/omp-agent`,
+  `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_DECK_DB_PATH=/data/omp-deck/deck.db`,
+  `NODE_ENV=production`, `LOG_LEVEL=info`.
+- Web served by Vite: `http://127.0.0.1:5173`.
+
+**Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Loopback-only, no host networking; plain HTTP by default — HTTPS when dev certs exist under `apps/web/ssl/` (`ca`/`server`/`server-key.pem`), in which case Vite serves HTTPS:
+
+- Ports: `127.0.0.1:8789:8789` (server) + `127.0.0.1:5174:5174` (Vite).
+- Copies under `./.deck-dev/` (`kb`, `data`, `agent`) — seeded once from prod
+  on first launch, never overwritten.
+- Web served by Vite: `http://127.0.0.1:5174`. Stop via the launcher.
+
+**`.env` story.** The repo-root `.env` (gitignored) carries your `OMP_DECK_*`
+overrides for the compose stack; `.env.example` (committed) documents the
+defaults. Separately, Settings → Env UI writes the deck-managed `.env` inside
+the data dir (`<dataDir>/.env`, e.g. `./data/.env` on the host in the
+container) — that is the deck's own managed layer, not the compose `.env`.
+It takes effect after the server restarts, once any process-env override is
+removed.
+
 ## Variable reference
 
 ### Network
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Loopback by default — never `0.0.0.0` without an auth layer. |
-| `OMP_DECK_PORT` | `8788` | yes | HTTP + WebSocket port. |
-| `OMP_DECK_WEB_PORT` | `5173` | yes | Vite dev server port (dev only). Proxies `/api` and `/ws` to `OMP_DECK_PORT`. |
+| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Loopback by default — never `0.0.0.0` without an auth layer. In the shipped containers it is `0.0.0.0` (in-namespace bind; the host publishes loopback via the port mapping). |
+| `OMP_DECK_PORT` | `8788` | yes | HTTP + WebSocket port. Prod `8788`; dev `8789`. |
+| `OMP_DECK_WEB_PORT` | `5173` | yes | Vite server port — serves the web in prod (`5173`) and dev (`5174`). Proxies `/api` and `/ws` to `OMP_DECK_PORT`. |
 | `OMP_DECK_API_BASE` | derived | no | Loopback URL standalone bridge processes use. Derived from host+port when unset. |
 
 ### Workspaces
@@ -61,7 +96,7 @@ The same directory holds:
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_AUTO_START` | `/start` | no | Prompt fired automatically when a new session opens. Set to `""` or `0` to disable; set to any other string to override the default `/start` slash-command invocation. Requires `~/.omp/agent/commands/start.md` to exist (see [start-command-template](./start-command-template.md)). |
+| `OMP_DECK_AUTO_START` | _(unset — disabled)_ | no | Prompt fired automatically when a new session opens. Disabled by default (unset/empty/`0`/`false` → null); set to `/start` (or another command) to opt in. Requires `~/.omp/agent/commands/start.md` to exist (see [start-command-template](./start-command-template.md)). |
 | `OMP_DECK_IDLE_TIMEOUT_MS` | `300000` (5 min) | no | Milliseconds before an unsubscribed idle session is reaped. `0` disables reaping. |
 
 ### Storage
@@ -70,7 +105,8 @@ The same directory holds:
 |---|---|---|---|
 | `OMP_DECK_DB_PATH` | `apps/server/data/deck.db` | yes | SQLite database path. Use absolute path in production. |
 | `OMP_DECK_DATA_DIR` | `%LOCALAPPDATA%/omp-deck` (Win) / `$XDG_CONFIG_HOME/omp-deck` (Unix) | yes | Directory for managed `.env`, audit log, bridge state. |
-| `OMP_DECK_WEB_DIST` | auto-detected | yes | Static web bundle dir for production serving. |
+| `OMP_DECK_DRAFTS_ROOT` | `<dataDir>/drafts` | yes | Directory of per-session draft JSON files (one file per session). |
+| `OMP_DECK_WEB_DIST` | auto-detected | yes | Static web bundle dir. Shipped prod/dev containers set it to `""` (explicit empty → serving disabled, no fallback), so the server serves no static dist and Vite owns the web half. |
 
 ### Logging
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn, truncate } from "@/lib/utils";
+import { LazyImage } from "@/components/messages/LazyImage";
 import { CopyButton } from "@/lib/CopyButton";
 
 export function extractResultText(result: unknown): string {
@@ -83,10 +84,11 @@ export function ResultImages({ result }: { result: unknown }) {
 						rel="noopener noreferrer"
 						className="block"
 					>
-						<img
+						<LazyImage
 							src={src}
 							alt={`tool output ${i + 1}`}
-							className="max-h-96 w-auto rounded border border-line"
+							className="max-h-96 min-h-24 overflow-hidden rounded border border-line"
+							imgClassName="block max-h-96 w-auto"
 						/>
 					</a>
 				);

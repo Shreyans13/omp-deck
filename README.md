@@ -6,7 +6,7 @@ The [`omp`](https://github.com/can1357/oh-my-pi) terminal agent is excellent at 
 
 pi is known for its flexibility and omp applies some opinions on how to leverage it more effectively. omp-deck is best understood as a web interface for omp with a small set of additional opinions applied on top of omp. 
 
-> **Status:** v0.5.0 — cross-platform CI matrix, Linux container builds and boots, Mac/Linux launcher. See [CHANGELOG.md](./CHANGELOG.md).
+> **Status:** v0.6.1 — cross-platform CI matrix, Linux container builds and boots, Mac/Linux launcher. See [CHANGELOG.md](./CHANGELOG.md).
 
 ![omp-deck chat surface — live tool calls + orientation summary](./docs/screenshots/00-hero-chat-paper.png)
 
@@ -44,7 +44,7 @@ omp-deck is the cockpit that holds all of that. The chat surface stays at parity
 
 **An inbox you can dump into.** Scratch ideas, bug reports, decisions to revisit. One-click promote to task when the dust settles. No mental context-switch from current work.
 
-**A knowledge base over your own markdown.** Point `/kb` at a `~/kb` directory you already keep (or accept the default), and the deck gives you a tree, viewer, editor, Obsidian-style force-directed graph, full-text search, `[[wikilink]]` resolution + create-on-click. Long-term memory that's plaintext-portable and outlives any agent session.
+**A knowledge base over your own markdown.** Point `/kb` at the markdown wiki you already keep — the prod compose stack bind-mounts `./kb` into the container by default (set `OMP_DECK_KB_HOST` to override); the dev stack uses an isolated copy under `./.deck-dev/kb` (seeded once by the launcher). The deck and the agent read/write the same markdown. Tree, viewer, editor, Obsidian-style force-directed graph, full-text search, `[[wikilink]]` resolution + create-on-click. Long-term memory that's plaintext-portable and outlives any agent session.
 
 **Routines.** Multi-step pipelines on a cron, webhook, manual, or event trigger — author them visually on a node canvas, or in YAML if you're that kind of person. Ships with a `daily-briefing` template that wakes up, reads your kanban + inbox, and writes you a one-card morning summary back to the inbox. Build your own from there.
 
@@ -82,22 +82,58 @@ That's it — pick a model in the chat surface and send a prompt.
 
 Other env knobs: `OMP_DECK_PORT`, `OMP_DECK_HOST`, `OMP_DECK_DB_PATH`, `OMP_DECK_UPLOADS_ROOT` — see [docs/configuration.md](./docs/configuration.md). Prefer to skip the global install? `bunx omp-deck` works too (same package, no PATH pollution).
 
-### From source (for development)
+### From source
 
-If you're working on the deck itself or want hot reload + the Vite dev server:
+**Production** — loopback-only, one command:
 
 ```sh
 git clone https://github.com/bjb2/omp-deck.git
 cd omp-deck
-bun install
-bun run dev
+docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:5173>.
+Open <http://127.0.0.1:5173> — web (Vite) on `127.0.0.1:5173`, API server on
+`127.0.0.1:8788`, both loopback-only (the image has no auth of its own; front
+it with Tailscale or an SSH tunnel to reach it from another device). Defaults:
+host bind-mounts `./kb` (markdown root), `./data` (SQLite + managed state —
+the container's `./data/.env` is the deck's managed state), `./agent`
+(passed to the `OMP_AGENT_DIR` onboarding probe; the SDK does not read it),
+`./workspace` (agent working dir). Copy
+`.env.example` to `.env` (gitignored; `.env.example` is committed) to
+override the host bind-mounts (`OMP_DECK_KB_HOST`, `OMP_DECK_DATA`,
+`OMP_DECK_AGENT_HOST`, `OMP_DECK_WORKSPACE`) and the provider keys. Ports,
+log level, and in-container bind host are hardcoded in `docker-compose.yml`
+(`8788`/`5173`, `info`, `0.0.0.0` in-container); host publish stays loopback-only.
 
-On **Windows**, you can also double-click `Start-OMP-Deck.cmd` from the repo root — it boots the server on `:8788`, starts the Vite app on `:5173`, opens the deck in your browser, and writes logs under `.logs/`. On **macOS / Linux**, the sibling is `bash Start-OMP-Deck.sh start` (`stop` / `status` subcommands too); bare invocation runs foreground, same as `bun run dev`.
+**Development** — the dev service runs **only in a docker stack**, never on
+the host bare. Surgical source mounts (`apps/`, `packages/`, root manifests, host-installed `node_modules/` — no repo root, no `.git`, no root `.env`) land the host tree, so host edits land live with bun --hot + Vite HMR while the environment stays exactly what production runs:
 
-For container-based deployment, the repo ships a `Dockerfile` (Debian-slim base, glibc-compatible); see [docs/deployment.md](./docs/deployment.md). For the full step-by-step (Bun install, optional `omp` CLI, auth alternatives), see [docs/install.md](./docs/install.md).
+```sh
+bash Start-OMP-Deck.sh    # Windows: double-click Start-OMP-Deck.cmd
+```
+
+Open <http://127.0.0.1:5174> — web (Vite) on `127.0.0.1:5174`, API server on
+`127.0.0.1:8789`, both loopback-only. Dev is fully isolated from production:
+own image (`omp-deck-dev`), own project (`omp-deck-dev`), ports
+`8789`/`5174`, and kb/data/agent are **copies** under `./.deck-dev/`
+(seeded once by the launcher — never prod's live data, and never the
+prod `.env` — provider/telegram keys come from compose scrubs, never from
+prod). The dev stack mounts the manifests + host-installed node_modules + source trees only — `package.json`, `bun.lock`, `tsconfig.base.json`, `node_modules/`, `packages/`, `apps/` (no repo root, no `.git`, no root `.env`) — plus the dev-only copies under `./.deck-dev/` (`kb`, `data`, `agent`) and a shared `./workspace` (same tree as prod, by design — dev edits land in the same tree; see `CONTRIBUTING.md`). Prod's `./kb`, `./data`, `./agent`, and the prod `.env` never reach the container. No HTTPS by default (unless dev certs exist under `apps/web/ssl/`, in which case Vite serves HTTPS), no host networking, no named shadow volumes.
+Stop with `bash Start-OMP-Deck.sh stop`
+(`stop` / `status` / `logs` subcommands too; Windows: `Start-OMP-Deck.cmd`).
+
+Updates run **host-side** — the sources are mounted, so install and add
+there. The dev service picks changes up live:
+
+```sh
+bun install
+bun add <pkg>
+```
+
+For container-based deployment, the repo ships a `Dockerfile` (oven/bun base,
+glibc-compatible); see [docs/deployment.md](./docs/deployment.md). For the
+full step-by-step (Bun install, optional `omp` CLI, auth alternatives), see
+[docs/install.md](./docs/install.md).
 
 ## How it compares
 

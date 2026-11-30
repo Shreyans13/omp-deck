@@ -129,12 +129,31 @@ export interface QueuedPrompt {
 	id: string;
 	text: string;
 	images?: ImageBlock[];
-	/** "followUp" (run after current turn) vs "steer" (interrupt). Today every
-	 *  composer-driven prompt uses "followUp"; "steer" is reserved for a
-	 *  future affordance. */
+	/** "followUp" (run after current turn) vs "steer" (interrupt the current
+	 *  turn). The composer sends "steer" when Alt+Enter is pressed while the
+	 *  agent is streaming; plain sends use "followUp" (and the reducer
+	 *  handles both). */
 	behavior: "followUp" | "steer";
 	/** Bridge clock at enqueue. Used purely for chronological display. */
 	queuedAt: number;
+}
+
+/**
+ * Bubble the composer renders optimistically the instant the user sends a
+ * prompt — a plain user message (Feature B) or a steer preview (Feature A).
+ * It exists ONLY until the server natively reports back (the real user
+ * message_start or a `prompt_queued` echo with matching text), or the
+ * session status returns to idle — after which the reducer drops it and
+ * the authoritative record (real user message, queued bubble) takes over.
+ * The slot holds at most one bubble, so a fresh send replaces a stale one.
+ */
+export interface OptimisticBubble {
+	/** "user" — plain-send optimistic echo; "steer" — steering affordance preview. */
+	kind: "user" | "steer";
+	id: string;
+	text: string;
+	images?: ImageBlock[];
+	sentAt: number;
 }
 
 // ─── Tool call lifecycle ───────────────────────────────────────────────────
@@ -239,6 +258,12 @@ export interface SessionUi {
 	 * `message_start` arrives, or all at once on `queue_cleared`.
 	 */
 	queuedPrompts: QueuedPrompt[];
+
+	/**
+	 * Optimistic bubble for the in-flight send (see `OptimisticBubble`). Null
+	 * / undefined when nothing is awaiting native confirmation.
+	 */
+	optimisticBubble?: OptimisticBubble | null;
 
 	/**
 	 * Plan-mode state (T-105). `planMode` is present iff the session is in
