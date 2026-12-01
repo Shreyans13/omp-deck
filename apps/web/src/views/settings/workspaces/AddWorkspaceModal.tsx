@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { api } from "@/lib/api";
 import { normalizePath, parseWorkspaces } from "@/lib/workspace-list";
-import { shortPath } from "@/lib/utils";
+import { joinPosixPath, shortPath } from "@/lib/utils";
 import { DirBrowser, type BrowseEntry } from "./DirBrowser";
 
 export interface AddWorkspaceModalProps {
@@ -125,7 +125,11 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 	async function handleCreateFolder(): Promise<void> {
 		const name = newFolderName.trim();
 		if (!name || !browsePath) return;
-		const fullPath = `${browsePath.replace(/\/+$/, "")}/${name}`;
+		if (name.includes("/") || name.includes("\\") || name === "." || name === "..") {
+			setError("Folder name cannot contain slashes or be '.' or '..'");
+			return;
+		}
+		const fullPath = joinPosixPath(browsePath, name);
 		setCreating(true);
 		try {
 			await api.createDir(fullPath);
@@ -142,6 +146,7 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 		const path = manualPath.trim();
 		if (!path) return;
 		const snap = path;
+		setError(undefined);
 		validationPathRef.current = path;
 		setValidating(true);
 		try {
